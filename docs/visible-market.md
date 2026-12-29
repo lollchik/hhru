@@ -107,3 +107,32 @@ whole sample to the current run. A label alone is never authorization.
 This optional assessment does not change the renderer, original stop markers,
 daily scheduling or recovery. It grants no notification or sending capability.
 Never classify historical markers through this interface.
+
+### Recommendation count and optional sample
+
+Use `recommendation_evidence.observe(home, profile, verify=verify, save_total=save)`
+on an already visible, verified first-party applicant homepage. Without a reader
+this evaluates the selected recommendations tab and the unique results button
+once. It does not open results, saved searches, views or individual vacancies.
+The total is the displayed account counter at the recorded UTC time. It does
+not measure daily activity or the number of unique vacancies analyzed.
+
+The trusted host must enforce existing shared stops, verify exact owner and
+contact consistency, and provide immutable owner evidence from this context
+and run. Keep the opaque run key local. Use UTC timestamps at second precision
+as returned by `utc_now`. The identity observation may precede the counter by
+at most five minutes. Save the frozen total independently before any sample
+read. Missing, ambiguous, unowned or refused counters produce no checkpoint.
+A verified zero requires an explicit visible zero and skips sampling.
+
+For analysis only, pass an explicit guarded reader accepting the owner, visible
+destination and parser. It must return a fresh `SamplePage` from the same
+verified context, run and profile. Never persist page rows or URLs.
+The optional sample must finish within twenty minutes. Its `analyzed_unique`
+is separate from `total.count`. A changed counter before the first link can
+leave sampling unknown. Duplicates, count drift or an outstanding next page
+at the limit prevent full coverage. Protected reads propagate errors and never
+authorize retry or publication of a failed scan. Retain the earlier independent
+counter as a timestamped observation only. Salary, skills and roles require
+separate visible evidence. No role inference, report integration, live storage
+adapter, scheduler or marker migration is included.
