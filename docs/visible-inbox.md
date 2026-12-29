@@ -214,3 +214,22 @@ by fingerprint. Missing link is a diagnostic observation, not necessarily
 the sole cause. `absent_previous_window` includes the first post-migration
 window. `discovery_windows` keeps the last 48 scan counts and boundaries per
 profile. Neither table stores message text. No historical event is backfilled.
+
+### Local receipt review
+
+`inbox_reconciliation.preview` accepts a trusted local queue path, explicit
+single-event receipts, independently checked chat and profile-to-topic policy
+and optional independent direction proofs. Supply the complete receipt batch
+including any known duplicates. Verify group size and exact original event minute
+before entering a receipt. Publication time is not event time. No network access
+or automatic receipt discovery is involved. An operator must verify the source
+of each input, including direction evidence independent of the receipt.
+
+The SQLite connection is read-only. Exact profile, employer, vacancy, dated
+minute with offset and category must match. Unknown direction requires a separate
+verified incoming proof bound to the full fingerprint, profile and minute.
+Grouped receipts, duplicate references or candidates, approximate times and
+conflicts reject the whole preview. Ambiguous dates for the same identity also
+fail closed. The result is a tuple of local candidate fingerprints in input
+order. It has no delivery authority and creates no ledger entries. Reuse across
+separate previews cannot be detected without a future approval ledger.
