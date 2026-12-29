@@ -198,3 +198,19 @@ incident records persist before verification. A failed or interrupted attempt
 requires manual investigation. A verified decision alone does not release the
 stop. The atomic move of the original marker into its private incident directory
 commits recovery. Existing queue entries and delivery settings stay unchanged.
+
+### Evidence and diagnostics
+
+List previews cannot establish the sender of arbitrary text. Punctuation never
+proves direction. The optional `classify_visible` helper works only for an
+already visible, independently corroborated work conversation. Verify account,
+day, clock and at least two independent terms first. It checks the vacancy link,
+one bubble at that minute, full normalized preview equality and a visible avatar.
+Own, system, receipt, ambiguous and truncated cases cannot establish incoming.
+The scheduled list collector never opens a conversation or calls this helper.
+
+New uncertain events have one or more codes in `discovery_reasons`, joined
+by fingerprint. Missing link is a diagnostic observation, not necessarily
+the sole cause. `absent_previous_window` includes the first post-migration
+window. `discovery_windows` keeps the last 48 scan counts and boundaries per
+profile. Neither table stores message text. No historical event is backfilled.

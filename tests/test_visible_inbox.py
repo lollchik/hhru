@@ -57,6 +57,14 @@ class Inbox(TestCase):
                                      "02:17", self.terms), "baseline")
             with self.assertRaises(ValueError):
                 visible_messages(p, "9")
+            from hhru_bot.work_discovery import classify_visible
+            row = dict(preview="Blue triangle", vacancy="8", label="02:17", discard=False)
+            self.assertEqual(classify_visible(row,p,self.terms),"incoming")
+            p.locator('[data-qa="chat-bubble-text"]').evaluate("e => e.textContent += '?'")
+            row["preview"] += "?"
+            self.assertEqual(classify_visible(row,p,self.terms),"incoming")
+            p.locator('[data-qa="chat-bubble-avatar"]').evaluate("e => e.hidden = true")
+            self.assertEqual(classify_visible(row,p,self.terms),"unknown")
             p.locator("section").evaluate("e => e.hidden = true")
             with self.assertRaises(ValueError):
                 visible_messages(p, "8")

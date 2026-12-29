@@ -125,3 +125,52 @@ class Discovery(TestCase):
         row=dict(self.sample,label="10:06",preview="Invitation")
         self.assertEqual(self.record(10,row)["uncertain"],1)
         self.assertIn(old[0],self.db.execute("SELECT * FROM work_events").fetchall())
+
+
+class Direction(TestCase):
+    def test_corroboration(self):
+        from unittest.mock import patch
+        from hhru_bot.work_discovery import classify, classify_visible
+        for text in ("Blue triangle?", "Blue triangle"):
+            row = dict(vacancy="8", label="10:01", preview=text, discard=False)
+            bubble = dict(text=text, clock="10:01", avatar=True, own=False,
+                          system=False, receipt=False)
+            self.assertEqual(classify(row), "unknown")
+            with patch("hhru_bot.visible_inbox.visible_messages") as read:
+                def check(expected, *items, preview=text):
+                    read.return_value = items
+                    self.assertEqual(classify_visible(dict(row,preview=preview),
+                                     object(), ["blue", "triangle"]), expected)
+                check("incoming", bubble)
+                check("unknown")
+                check("unknown", bubble, dict(bubble,own=True))
+                for change in (dict(own=True), dict(system=True), dict(receipt=True),
+                               dict(avatar=False), dict(clock="10:00"), dict(text="Blue")):
+                    check("unknown", dict(bubble, **change))
+                check("outgoing", bubble, preview="Вы: "+text)
+                check("unknown", bubble, preview="Blue You: triangle?")
+                check("unknown", bubble, preview="?")
+
+    def test_reasons_and_legacy(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        start = datetime(2001,2,3,10,0,20,tzinfo=timezone.utc)
+        def run(i, preview, label="10:00"):
+            row = dict(vacancy="8", company="Example", job="Role", discard=False,
+                       label=label, preview=preview)
+            return ingest(db,"alpha",dict(cards=1,visible=1,rows=[row]),start+timedelta(minutes=i))
+        run(0,"Initial")
+        run(1,"Legacy?")
+        old = db.execute("SELECT * FROM work_events").fetchall()
+        db.execute("DROP TABLE discovery_reasons")
+        db.execute("DROP TABLE discovery_windows")
+        self.assertEqual(run(2,"Legacy?")["duplicate"],1)
+        self.assertEqual(db.execute("SELECT * FROM work_events").fetchall(),old)
+        self.assertEqual(db.execute("SELECT count(*) FROM discovery_reasons").fetchone()[0],0)
+        self.assertEqual(run(3,"Question?","10:02")["uncertain"],1)
+        self.assertEqual(set(db.execute("SELECT reason_code FROM discovery_reasons")),
+                         {("direction_unverified",),("no_unique_link",),("minute_overlap",)})
+        for i in range(4,55):
+            self.assertEqual(run(i,"Question?","10:02")["duplicate"],1)
+        self.assertEqual(db.execute("SELECT count(*) FROM discovery_windows").fetchone()[0],48)
+        self.assertEqual(db.execute("SELECT count(*) FROM work_events").fetchone()[0],2)

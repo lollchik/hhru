@@ -56,7 +56,7 @@ def digest(*values):
 
 
 def classify(row):
-    text = row["preview"].casefold()
+    text = row["preview"].strip().casefold()
     if re.match(r"^(вы|you):", text):
         return "outgoing"
     if row["discard"] and re.match(r"^(отказ|rejection)(?:$|:| )", text):
@@ -66,8 +66,39 @@ def classify(row):
     return "unknown"
 
 
+def classify_visible(row, page, terms):
+    """Optional independent corroboration in an already open work conversation.
+
+    The caller must verify the account, day and independent clock/terms.
+    Never navigate or promote an existing event. List collection has no bubble.
+    """
+    from .visible_inbox import candidate, visible_messages
+    kind = classify(row)
+    if kind != "unknown":
+        return kind
+    preview = " ".join(row["preview"].casefold().split())
+    if (not preview or len(row["preview"]) >= 200
+            or re.search(r"(?:^|\s)(?:вы|you)\s*:", preview)
+            or len({t.strip().casefold() for t in terms if t.strip()}) < 2):
+        return "unknown"
+    try:
+        rows = visible_messages(page, row["vacancy"])
+        same = [r for r in rows if r["clock"] == row["label"]]
+        if len(same) != 1 or candidate(same, row["label"], terms) != preview:
+            return "unknown"
+    except ValueError:
+        return "unknown"
+    return "incoming"
+
+
 def schema(db):
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS discovery_reasons(
+          fingerprint TEXT, reason_code TEXT, previous_checked TEXT,
+          PRIMARY KEY(fingerprint,reason_code));
+        CREATE TABLE IF NOT EXISTS discovery_windows(
+          profile TEXT, scanned TEXT, previous_checked TEXT, visible INTEGER,
+          matched INTEGER, unique_links INTEGER, PRIMARY KEY(profile,scanned));
         CREATE TABLE IF NOT EXISTS windows(
           profile TEXT PRIMARY KEY, checked TEXT, visible INTEGER, matched INTEGER,
           skipped INTEGER, cards INTEGER);
@@ -101,7 +132,7 @@ def ingest(db, profile, window, now):
                                (profile,))}
         db.execute("DELETE FROM previous_visible WHERE profile=?",(profile,))
         links = Counter(r.get("dialogue") for r in window["rows"])
-        matched = 0
+        matched = unique_links = 0
         result = Counter()
         for row in window["rows"]:
             if (counts[row["vacancy"]]!=1 or not row["preview"] or
@@ -115,6 +146,7 @@ def ingest(db, profile, window, now):
             if (href and links[href]==1 and re.fullmatch(
                     r"https://chatik\.hh\.ru/chat/[a-zA-Z0-9_-]{1,128}/?",href)):
                 proof = digest(profile,href)
+                unique_links += 1
             db.execute("INSERT INTO previous_visible VALUES(?,?,?,?,?)",
                        (profile,scope,proof,body,now.isoformat()))
             label = row["label"].casefold()
@@ -157,6 +189,33 @@ def ingest(db, profile, window, now):
                        (digest(*key),profile,now.isoformat(),when.isoformat() if when else day,
                         row["company"][:120],row["job"][:160],row["preview"][:200],
                         kind,state,"visible_chat_list"))
+            if state == "uncertain":
+                reasons = []
+                if kind == "unknown":
+                    reasons.append("direction_unverified")
+                if proof is None:
+                    reasons.append("no_unique_link")
+                if not prior:
+                    reasons.append("absent_previous_window")
+                elif prior[2] != old[0] or prior[0] != proof:
+                    reasons.append("dialogue_mismatch")
+                elif prior[1] == body:
+                    reasons.append("unchanged_preview")
+                if not when:
+                    reasons.append("time_unknown")
+                elif when > now:
+                    reasons.append("future_clock")
+                elif not newer and not overlap:
+                    reasons.append("minute_overlap" if boundary < when+timedelta(minutes=1)
+                                   else "older_than_boundary")
+                db.executemany("INSERT INTO discovery_reasons VALUES(?,?,?)",
+                               [(digest(*key), reason, old[0]) for reason in reasons])
+        db.execute("INSERT INTO discovery_windows VALUES(?,?,?,?,?,?)",
+                   (profile, now.isoformat(), old[0] if old else None,
+                    window["visible"], matched, unique_links))
+        db.execute("""DELETE FROM discovery_windows WHERE profile=? AND scanned IN
+                     (SELECT scanned FROM discovery_windows WHERE profile=?
+                      ORDER BY scanned DESC LIMIT -1 OFFSET 48)""", (profile,profile))
         checked = now.isoformat() if matched else (old[0] if old else None)
         skipped = window["visible"]-matched
         db.execute("INSERT OR REPLACE INTO windows VALUES(?,?,?,?,?,?)",
