@@ -26,7 +26,7 @@ def dispatch(db, profile, ids, *, policy, client, now, approved=False):
     def packet(rows):
         return dict(chat_id=chat,message_thread_id=topic,parse_mode="HTML",
                     text=render(rows,datetime.fromtimestamp(now,ZoneInfo(policy["zone"])).strftime("%H:%M"),
-                                policy.get("reviewed")),
+                                policy.get("reviewed"),zone=policy["zone"]),
                     link_preview_options={"is_disabled":True})
     rows=load()
     if any(r["state"]!="pending" for r in rows):

@@ -1,15 +1,17 @@
 """Profile is selected by the destination topic, never mixed in one body."""
 import html
 import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 TITLES={
     "rejection":("❌","Отказ","Отказы"),
     "incoming":("💬","Новое сообщение","Новые сообщения"),
     "invitation":("📅","Приглашение","Приглашения"),
     "meeting_change":("🔄","Изменение встречи","Изменения встреч"),
-    "test":("📝","Тестовое","Тестовые"),
-    "offer":("🤝","Предложение","Предложения"),
-    "status":("👁️","Статус","Статусы"),
+    "test":("📝","Тестовое задание","Тестовые задания"),
+    "offer":("🤝","Предложение работы","Предложения работы"),
+    "status":("👁️","Статус отклика","Статусы откликов"),
 }
 KINDS={
     "closed":"rejection","vacancy_closed":"rejection","vacancy_archived":"rejection",
@@ -31,7 +33,7 @@ def category(kind):
 def line(label,value):
     if not isinstance(value,str) or not value.strip() or any(ord(c)<32 for c in value):
         raise ValueError("invalid_field")
-    return "<b>"+label+":</b> "+html.escape(value,quote=False)
+    return "<b>"+label+":</b> "+html.escape(value)
 
 
 def visible_units(body):
@@ -39,8 +41,26 @@ def visible_units(body):
     return len(plain.encode("utf-16-le"))//2
 
 
-def render(rows,checked,reviewed=None):
-    """Only trusted, location-free summaries may supply optional fields."""
+def event_clock(row, fields, zone):
+    """Use a verified local HH:MM or a timezone-aware captured time, never guess."""
+    supplied=fields.get("time")
+    if supplied is not None:
+        if not isinstance(supplied,str) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d",supplied):
+            raise ValueError("invalid_event_time")
+        return supplied
+    raw=row["visible_time"]
+    if isinstance(raw,str):
+        try:
+            captured=datetime.fromisoformat(raw)
+            if captured.tzinfo is not None and captured.utcoffset() is not None:
+                return captured.astimezone(ZoneInfo(zone)).strftime("%H:%M")
+        except ValueError:
+            pass
+    return "время не указано"
+
+
+def render(rows,checked,reviewed=None,*,zone="UTC"):
+    """Match design v1.1.0; only reviewed, location-free optional fields are rendered."""
     reviewed=reviewed or {}
     if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d",checked):
         raise ValueError("invalid_check_time")
@@ -54,31 +74,36 @@ def render(rows,checked,reviewed=None):
     count=len(rows)
     prefix="".join(d+"\ufe0f\u20e3" for d in str(count))+" " if count>1 else ""
     parts=[f"<b>{prefix}{icon} {one if count==1 else many} · {checked}</b>"]
-    for row in rows:
+    for i,row in enumerate(rows,1):
         if row["state"]!="pending":
             raise ValueError("not_pending")
         fields=reviewed.get(row["fingerprint"],{})
-        block=[line("Работодатель",row["company"]),line("Вакансия",row["vacancy"])]
+        block=[]
+        if count>1:
+            block.append(f'<b>{i:02d} · {html.escape(event_clock(row,fields,zone))}</b>')
+        block.extend([line("Работодатель",row["company"] or "Не указан"),
+                      line("Вакансия",row["vacancy"] or "Не указана")])
         if fields.get("summary"):
-            block.append(line("Что написали / изменилось",fields["summary"]))
+            label="Что изменилось" if kind in ("rejection","meeting_change","status") else "Что написали"
+            block.append(line(label,fields["summary"]))
         elif kind=="incoming":
             raise ValueError("review_required")
         if kind=="rejection":
             reason=fields.get("reason")
-            if row["kind"] in ("closed","vacancy_closed"):
-                reason="Вакансия закрыта"
+            if not reason and row["kind"] in ("closed","vacancy_closed"):
+                reason="Вакансия закрыта."
             if not reason:
-                reason={"отказ: вакансия закрыта":"Вакансия закрыта",
-                        "rejection: position closed":"Вакансия закрыта",
-                        "отказ: не подошли":"Не подошли",
-                        "rejection: not suitable":"Не подошли"}.get(row["excerpt"].casefold())
-            block.append(line("Причина",reason or "не указана"))
-        for key,label in (("deadline","Срок"),("action","Что требуется")):
-            if fields.get(key):
-                block.append(line(label,fields[key]))
+                reason={"отказ: вакансия закрыта":"Вакансия закрыта.",
+                        "rejection: position closed":"Вакансия закрыта.",
+                        "отказ: не подошли":"Не подошли.",
+                        "rejection: not suitable":"Не подошли."}.get(row["excerpt"].casefold())
+            block.append(line("Причина",reason or "Не указана."))
+        if fields.get("deadline"):
+            block.append(line("Срок",fields["deadline"]))
+        block.append(line("Что требуется",fields.get("action") or "Уточнить."))
         block.append(line("Источник","HH"))
         parts.append("\n".join(block))
     body="\n\n".join(parts)
-    if visible_units(body)>3900:
+    if visible_units(body)>3500:
         raise ValueError("split_required")
     return body

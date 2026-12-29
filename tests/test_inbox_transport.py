@@ -100,10 +100,10 @@ class Transport(TestCase):
         row["city"]="Private location"
         body=render([row],"16:25")
         self.assertEqual(body,"<b>❌ Отказ · 16:25</b>\n\n<b>Работодатель:</b> A&amp;B\n"
-                         "<b>Вакансия:</b> &lt;Example&gt;\n<b>Причина:</b> не указана\n"
-                         "<b>Источник:</b> HH")
+                         "<b>Вакансия:</b> &lt;Example&gt;\n<b>Причина:</b> Не указана.\n"
+                         "<b>Что требуется:</b> Уточнить.\n<b>Источник:</b> HH")
         for kind,name in [("invitation","📅 Приглашение"),("meeting_change","🔄 Изменение встречи"),
-                          ("test","📝 Тестовое"),("offer","🤝 Предложение"),("status","👁️ Статус")]:
+                          ("test","📝 Тестовое задание"),("offer","🤝 Предложение работы"),("status","👁️ Статус отклика")]:
             self.assertTrue(render([dict(row,kind=kind)],"16:25").startswith(f"<b>{name} · 16:25</b>"))
         rows=[dict(row,fingerprint=str(i)) for i in range(12)]
         self.assertTrue(render(rows,"16:25").startswith("<b>1️⃣2️⃣ ❌ Отказы · 16:25</b>"))
@@ -115,7 +115,7 @@ class Transport(TestCase):
         text=render([dict(row,kind="question")],"16:25",
                     {"sample":{"summary":"A<B","deadline":"Friday","action":"Confirm"}})
         self.assertTrue(text.startswith("<b>💬 Новое сообщение · 16:25</b>"))
-        self.assertIn("<b>Что написали / изменилось:</b> A&lt;B",text)
+        self.assertIn("<b>Что написали:</b> A&lt;B",text)
         self.assertIn("<b>Срок:</b> Friday",text)
         self.assertIn("<b>Что требуется:</b> Confirm",text)
         self.assertNotIn("Private",text)
