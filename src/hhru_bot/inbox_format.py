@@ -4,7 +4,10 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from .inbox_contact import contact_line
+
 TITLES={
+    "hr_contact":("❗","Контакт HR","Контакты HR"),
     "rejection":("❌","Отказ","Отказы"),
     "incoming":("💬","Новое сообщение","Новые сообщения"),
     "invitation":("📅","Приглашение","Приглашения"),
@@ -98,6 +101,9 @@ def render(rows,checked,reviewed=None,*,zone="UTC",_source="HH"):
                         "отказ: не подошли":"Не подошли.",
                         "rejection: not suitable":"Не подошли."}.get(row["excerpt"].casefold())
             block.append(line("Причина",reason or "Не указана."))
+        contact = contact_line(row, fields)
+        if contact is not None:
+            block.append(line("Контакт", contact))
         if fields.get("deadline"):
             block.append(line("Срок",fields["deadline"]))
         block.append(line("Что требуется",fields.get("action") or "Уточнить."))
@@ -124,7 +130,7 @@ CLOSURES = {"closed":"Вакансия закрыта.", "vacancy_closed":"Ва�
 
 
 def notification(rows, checked, reviewed=None, *, zone="UTC"):
-    """v1.2 delivery boundary. The original render function retains v1.1 fixtures."""
+    """v1.3 delivery boundary. The original render function retains v1.1 fixtures."""
     rows = [dict(row) for row in rows]
     labels = [SOURCES.get(row.get("source")) for row in rows]
     if not labels or None in labels:

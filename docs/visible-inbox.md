@@ -310,3 +310,20 @@ the exact channel and receipt. Absence of both receipts remains unresolved.
 A fallback receipt excludes automatic redelivery. Two receipts require
 duplicate review. All outcomes are advice only. No state transition or
 automatic retry follows.
+
+### v1.3 verified recruiter contact
+
+A reviewed standalone contact uses `hr_contact` with ❗ Контакт HR or a
+keycap count and ❗ Контакты HR. An invitation, test or meeting remains one
+event in its original category. Supply reviewed `contact`, optional
+`contact_name` and an ephemeral `ContactProof`. The trusted adapter must
+verify a full incoming work message, its recruiter and professional channel,
+then bind the exact address and optional name to profile, event, source,
+category and actual visible time. Supported address syntax includes email,
+international phone and Telegram handles. Syntax alone proves nothing.
+No preview mining, personal or automated contact inference or queue backfill.
+
+C01 retains the actual event minute. C02 requires a single independently
+attributed source per position. Composite provenance fails until resolved.
+The contract tests use synthetic addresses and a mock client. No automatic
+contact producer or new delivery permission is enabled.
