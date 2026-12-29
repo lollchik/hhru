@@ -169,14 +169,61 @@ def run(root,command,reader=scan):
     return run(root,"status")
 
 
+def coordination_reason(unit, daily_at, now):
+    """Skip near the daily job and whenever its status cannot be established."""
+    if daily_at:
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d",daily_at):
+            raise ValueError("invalid_daily_time")
+        hour,minute=map(int,daily_at.split(":"))
+        elapsed=(now.hour*60+now.minute-hour*60-minute+720)%1440-720
+        if -10<=elapsed<10:
+            return "daily_window"
+    if unit:
+        import subprocess
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*\.service",unit):
+            raise ValueError("invalid_unit")
+        try:
+            state=subprocess.run(["systemctl","--user","show",unit,"-p","ActiveState","--value"],
+                                 capture_output=True,text=True,timeout=4)
+        except (OSError,subprocess.TimeoutExpired):
+            return "service_unknown"
+        if state.returncode:
+            return "service_unknown"
+        if state.stdout.strip() not in ("inactive","failed"):
+            return "daily_active"
+    return None
+
+
+def coordinated(args):
+    from zoneinfo import ZoneInfo
+    if args.command=="status":
+        return run(args.root,args.command)
+    reason=coordination_reason(args.daily_unit,args.daily_at,datetime.now(ZoneInfo(args.zone)))
+    if reason:
+        return {"skipped":True,"reason":reason}
+    if not args.shared_lock:
+        return run(args.root,args.command)
+    private(args.shared_lock)
+    with os.fdopen(os.open(args.shared_lock,os.O_NOFOLLOW|os.O_RDWR),"r+") as shared:
+        try:
+            fcntl.flock(shared,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"skipped":True,"reason":"shared_lock"}
+        return run(args.root,args.command)
+
+
 def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser()
     parser.add_argument("command",choices=["discover","status"])
     parser.add_argument("--root",type=Path,default=Path.home()/".config"/"hh-visible")
+    parser.add_argument("--shared-lock",type=Path)
+    parser.add_argument("--daily-unit")
+    parser.add_argument("--daily-at")
+    parser.add_argument("--zone",default="UTC")
     args=parser.parse_args()
     try:
-        print(json.dumps(run(args.root,args.command)))
+        print(json.dumps(coordinated(args)))
     except Exception:
         raise SystemExit("collection unavailable") from None
 

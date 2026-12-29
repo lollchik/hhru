@@ -60,3 +60,32 @@ class Cli(TestCase):
                 self.assertTrue(status["running"])
                 self.assertFalse(status["halted"])
             self.assertFalse(run(root,"discover",reader)["running"])
+
+    def test_coordination(self):
+        import fcntl
+        from datetime import datetime
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from hhru_bot.inbox_cli import coordination_reason, coordinated
+        def at(hour,minute):
+            return coordination_reason(None,"19:50",datetime(2001,2,3,hour,minute))
+        self.assertEqual(at(19,40),"daily_window")
+        self.assertEqual(at(19,59),"daily_window")
+        self.assertIsNone(at(20,0))
+        with patch("subprocess.run") as service:
+            service.return_value.returncode=0
+            service.return_value.stdout="activating"
+            self.assertEqual(coordination_reason("daily.service",None,None),"daily_active")
+            service.return_value.stdout="inactive"
+            self.assertIsNone(coordination_reason("daily.service",None,None))
+        with tempfile.TemporaryDirectory() as name,patch("hhru_bot.inbox_cli.run") as run_mock:
+            path=Path(name)/"shared.lock"
+            path.touch(mode=0o600)
+            args=SimpleNamespace(command="discover",root=Path(name),shared_lock=path,
+                                 daily_at=None,daily_unit=None,zone="UTC")
+            with path.open("r+") as lock:
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                self.assertEqual(coordinated(args)["reason"],"shared_lock")
+                run_mock.assert_not_called()
+            coordinated(args)
+            run_mock.assert_called_once()
