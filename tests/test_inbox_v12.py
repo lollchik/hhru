@@ -34,10 +34,18 @@ class V12(TestCase):
             with self.assertRaises(ValueError):
                 self.render(source=source)
 
+    def test_distinct_origins_per_position(self):
+        second = dict(self.row, fingerprint="b"*64, source="pulse")
+        text = notification([self.row,second],"14:00")
+        self.assertEqual([x for x in text.splitlines() if "Источник" in x],
+                         ["<b>Источник:</b> HH", "<b>Источник:</b> Почта"])
+        with self.assertRaises(ValueError):
+            notification([self.row,dict(second,source="pulse/HH")],"14:00")
+
     def test_closure(self):
-        for kind,reason in (("vacancy_closed","Вакансия закрыта."),
-                            ("vacancy_archived","Вакансия в архиве."),
-                            ("vacancy_unavailable","Вакансия недоступна.")):
+        for kind,reason in (("vacancy_closed","Вакансия закрыта"),
+                            ("vacancy_archived","Вакансия архивирована"),
+                            ("vacancy_unavailable","Вакансия недоступна")):
             body = self.render(dict(summary=reason),kind=kind)
             self.assertTrue(body.startswith("<b>❌ Отказ"))
             self.assertEqual(body.count(reason),1)
@@ -133,3 +141,15 @@ class Boundaries(TestCase):
             self.db.execute("UPDATE work_receipts SET message_id=6")
         with self.assertRaises(ValueError):
             review(proof)
+
+    def test_native_skip_before_claim(self):
+        from hhru_bot.inbox_scope import collection_skip
+        shared = self.root/"shared"
+        self.assertEqual(collection_skip(self.root,shared),"shared_stop")
+        shared.mkdir()
+        self.assertIsNone(collection_skip(self.root,shared))
+        for name in ("halt","market-halt"):
+            marker = shared/name
+            marker.touch()
+            self.assertEqual(collection_skip(self.root,shared),"shared_stop")
+            marker.unlink()

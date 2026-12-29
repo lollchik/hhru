@@ -285,7 +285,7 @@ Delivery uses `notification`. The legacy v1.1 fixture renderer remains for
 compatibility tests. Provenance is supplied by the trusted local adapter.
 The permitted labels are HH for a direct observation, Почта for mail or
 Pulse, RABGO for the external service and Telegram for a direct Telegram
-event. Unknown or mixed labels fail. A single event uses its actual local
+event. Each position has one source. Unknown or composite labels fail. A single event uses its actual local
 minute. Closures and unavailable or archived vacancies use one rejection
 reason line. Application view and status events have no standalone post.
 Feedback and review updates require an independently verified incoming

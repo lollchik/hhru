@@ -49,3 +49,12 @@ def ready(policy, profile, keys, folder, shared):
             or (facts.scope is Scope.MARKET_ONLY and facts.market_independently_verified is not True)):
         raise ValueError("uncertain_clearance")
     source_guard(folder, shared)
+
+
+def collection_skip(folder, shared):
+    """Call under the discovery lock, before claiming the current scan."""
+    try:
+        source_guard(folder, shared)
+    except (OSError, ValueError):
+        return "shared_stop"
+    return None

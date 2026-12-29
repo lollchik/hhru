@@ -101,7 +101,7 @@ def render(rows,checked,reviewed=None,*,zone="UTC",_source="HH"):
         if fields.get("deadline"):
             block.append(line("Срок",fields["deadline"]))
         block.append(line("Что требуется",fields.get("action") or "Уточнить."))
-        block.append(line("Источник",_source))
+        block.append(line("Источник",_source if isinstance(_source,str) else _source[i-1]))
         parts.append("\n".join(block))
     body="\n\n".join(parts)
     if visible_units(body)>3500:
@@ -119,16 +119,16 @@ def render_event(row, fields, *, zone):
 
 SOURCES = {"visible_chat_list":"HH", "direct_hh":"HH", "email":"Почта",
            "pulse":"Почта", "rabgo":"RABGO", "telegram":"Telegram"}
-CLOSURES = {"closed":"Вакансия закрыта.", "vacancy_closed":"Вакансия закрыта.",
-            "vacancy_archived":"Вакансия в архиве.", "vacancy_unavailable":"Вакансия недоступна."}
+CLOSURES = {"closed":"Вакансия закрыта.", "vacancy_closed":"Вакансия закрыта",
+            "vacancy_archived":"Вакансия архивирована", "vacancy_unavailable":"Вакансия недоступна"}
 
 
 def notification(rows, checked, reviewed=None, *, zone="UTC"):
     """v1.2 delivery boundary. The original render function retains v1.1 fixtures."""
     rows = [dict(row) for row in rows]
-    labels = {SOURCES.get(row.get("source")) for row in rows}
-    if len(labels) != 1 or None in labels:
-        raise ValueError("unknown_or_mixed_source")
+    labels = [SOURCES.get(row.get("source")) for row in rows]
+    if not labels or None in labels:
+        raise ValueError("unverified_source")
     clean = {}
     for row in rows:
         key, kind = row["fingerprint"], row["kind"]
@@ -143,4 +143,4 @@ def notification(rows, checked, reviewed=None, *, zone="UTC"):
         clean[key] = fields
     if len(rows) == 1:
         checked = event_clock(rows[0], {}, zone)
-    return render(rows, checked, clean, zone=zone, _source=labels.pop())
+    return render(rows, checked, clean, zone=zone, _source=labels)
