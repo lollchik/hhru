@@ -1,0 +1,99 @@
+{
+  "version": "1.1.0",
+  "status": "review",
+  "locale": "ru",
+  "layout": {
+    "canvas": "#0d1723",
+    "card": "#172635",
+    "bubble": "#202f3d",
+    "text": "#e9f1fb",
+    "muted": "#91a6b8",
+    "accent": "#86c8f6",
+    "count": "#5083af",
+    "width": 344,
+    "padding": 14,
+    "gap": 8,
+    "radius": 12,
+    "font": "Roboto, Arial, sans-serif",
+    "title_size": 16,
+    "body_size": 15,
+    "grid_columns": 3
+  },
+  "categories": {
+    "rejection": {
+      "emoji": "❌",
+      "single": "Отказ",
+      "plural": "Отказы",
+      "types": [
+        "rejection",
+        "vacancy_closed",
+        "vacancy_archived",
+        "vacancy_unavailable"
+      ]
+    },
+    "message": {
+      "emoji": "💬",
+      "single": "Новое сообщение",
+      "plural": "Новые сообщения",
+      "types": [
+        "message",
+        "employer_question",
+        "recruiter_message",
+        "feedback",
+        "under_review",
+        "reminder"
+      ]
+    },
+    "invitation": {
+      "emoji": "📅",
+      "single": "Приглашение",
+      "plural": "Приглашения",
+      "types": [
+        "invitation"
+      ]
+    },
+    "meeting_change": {
+      "emoji": "🔄",
+      "single": "Изменение встречи",
+      "plural": "Изменения встреч",
+      "types": [
+        "meeting_rescheduled",
+        "meeting_cancelled"
+      ]
+    },
+    "test": {
+      "emoji": "📝",
+      "single": "Тестовое задание",
+      "plural": "Тестовые задания",
+      "types": [
+        "test_assignment"
+      ]
+    },
+    "offer": {
+      "emoji": "🤝",
+      "single": "Предложение работы",
+      "plural": "Предложения работы",
+      "types": [
+        "job_offer"
+      ]
+    },
+    "status": {
+      "emoji": "👁️",
+      "single": "Статус отклика",
+      "plural": "Статусы откликов",
+      "types": [
+        "application_viewed",
+        "application_status"
+      ]
+    }
+  },
+  "rules": [
+    "Одна категория и один профиль в одном сообщении; отдельные категории отправляются отдельными сообщениями.",
+    "Количество в заголовке — число уникальных событий в конкретном сообщении, а не количество источников. Для одного события без числа.",
+    "Отказ, закрытая, архивированная или недоступная вакансия относятся к rejection; архивирование переписки пользователем не является отказом.",
+    "Вопрос работодателя, обращение рекрутера, обратная связь и рассмотрение резюме — message.",
+    "Не включать город, технические названия сборщиков, телефон, ID, личные данные и не выдумывать причины. Причина отсутствует — «Не указана».",
+    "Разные источники одного подтверждённого события передаются с одинаковым event_id; источники объединяются. Не угадывать соответствия.",
+    "Статистические сообщения — отдельная сущность, вне этого стандарта."
+  ]
+}
