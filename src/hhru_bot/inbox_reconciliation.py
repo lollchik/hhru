@@ -21,6 +21,32 @@ class Receipt:
 
 
 @dataclass(frozen=True)
+class Position:
+    number: int
+    fingerprint: str
+    profile: str
+    kind: str
+    direction: str
+    company: str
+    vacancy: str
+    event_time: str
+    exact_minute: bool
+    text: str
+
+
+@dataclass(frozen=True)
+class GroupReceipt:
+    profile: str
+    chat: int
+    topic: int
+    message: int
+    item_count: int
+    kind: str
+    confirmed: bool
+    positions: tuple[Position, ...]
+
+
+@dataclass(frozen=True)
 class DirectionProof:
     """Independent reviewed evidence, never inferred from the receipt."""
     profile: str
@@ -45,7 +71,7 @@ def _compare(db, receipts, chat, topics, proofs):
                    for p, t in topics.items())
             or len(set(topics.values())) != len(topics)):
         raise ValueError("invalid_policy")
-    seen = set()
+    seen = {}
     matches = []
     evidence = {}
     for proof in proofs:
@@ -54,29 +80,56 @@ def _compare(db, receipts, chat, topics, proofs):
             raise ValueError("invalid_direction")
         evidence[proof.fingerprint] = (proof.profile, minute(proof.event_time))
     for r in receipts:
-        if (type(r) is not Receipt or r.exact_minute is not True
+        grouped = type(r) is GroupReceipt
+        if ((not grouped and type(r) is not Receipt)
                 or any(type(n) is not int for n in (r.chat, r.topic, r.message, r.item_count))
                 or r.chat != chat or topics.get(r.profile) != r.topic or r.message <= 0
-                or r.item_count != 1 or r.message in seen
-                or r.kind not in ("incoming", "rejection", "invitation")
-                or not all(type(s) is str and s.strip() for s in (r.company, r.vacancy))):
+                or r.kind not in ("incoming", "rejection", "invitation")):
             raise ValueError("invalid_receipt")
-        seen.add(r.message)
-        at = minute(r.event_time)
-        rows = db.execute("""SELECT fingerprint, visible_time, kind FROM work_events
-            WHERE profile=? AND company=? AND vacancy=?""", (r.profile, r.company, r.vacancy))
-        candidates = [(fp, kind) for fp, stamp, kind in rows if minute(stamp) == at]
-        if len(candidates) != 1:
-            raise ValueError("not_unique")
-        fp, kind = candidates[0]
-        if fp in matches or not re.fullmatch("[a-f0-9]{64}", fp):
-            raise ValueError("invalid_event")
-        if kind == "unknown" and r.kind == "incoming":
-            if evidence.pop(fp, None) != (r.profile, at):
-                raise ValueError("direction_missing")
-        elif kind != r.kind:
-            raise ValueError("category_mismatch")
-        matches.append(fp)
+        if grouped:
+            if (r.confirmed is not True or type(r.positions) is not tuple
+                    or not 2 <= r.item_count <= 30 or len(r.positions) != r.item_count):
+                raise ValueError("invalid_group")
+            for number, item in enumerate(r.positions, 1):
+                if (type(item) is not Position or type(item.number) is not int
+                        or item.number != number or item.exact_minute is not True
+                        or item.profile != r.profile
+                        or item.kind != r.kind or item.direction != "incoming"
+                        or type(item.text) is not str or not item.text.strip()
+                        or len(item.text) >= 200):
+                    raise ValueError("invalid_position")
+        elif r.item_count != 1:
+            raise ValueError("invalid_count")
+        if r.message in seen:
+            if grouped and seen[r.message] == r:
+                continue
+            raise ValueError("receipt_conflict")
+        seen[r.message] = r
+        for item in (r.positions if grouped else (r,)):
+            if (item.exact_minute is not True or not all(type(s) is str and s.strip()
+                    for s in (item.company, item.vacancy))):
+                raise ValueError("invalid_identity")
+            at = minute(item.event_time)
+            rows = db.execute("""SELECT fingerprint, visible_time, kind FROM work_events
+                WHERE profile=? AND company=? AND vacancy=?""",
+                (r.profile, item.company, item.vacancy))
+            candidates = [(fp, kind) for fp, stamp, kind in rows if minute(stamp) == at]
+            if len(candidates) != 1:
+                raise ValueError("not_unique")
+            fp, kind = candidates[0]
+            if fp in matches or not re.fullmatch("[a-f0-9]{64}", fp):
+                raise ValueError("invalid_event")
+            if grouped:
+                if item.fingerprint != fp or db.execute(
+                        "SELECT excerpt FROM work_events WHERE fingerprint=?", (fp,)
+                ).fetchall() != [(item.text,)]:
+                    raise ValueError("position_mismatch")
+            if kind == "unknown" and r.kind == "incoming":
+                if evidence.pop(fp, None) != (r.profile, at):
+                    raise ValueError("direction_missing")
+            elif kind != r.kind:
+                raise ValueError("category_mismatch")
+            matches.append(fp)
     if evidence:
         raise ValueError("unused_direction")
     return tuple(matches)

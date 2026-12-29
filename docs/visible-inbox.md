@@ -218,7 +218,7 @@ profile. Neither table stores message text. No historical event is backfilled.
 ### Local receipt review
 
 `inbox_reconciliation.preview` accepts a trusted local queue path, explicit
-single-event receipts, independently checked chat and profile-to-topic policy
+single-event or grouped receipts, independently checked chat and profile-to-topic policy
 and optional independent direction proofs. Supply the complete receipt batch
 including any known duplicates. Verify group size and exact original event minute
 before entering a receipt. Publication time is not event time. No network access
@@ -228,8 +228,25 @@ of each input, including direction evidence independent of the receipt.
 The SQLite connection is read-only. Exact profile, employer, vacancy, dated
 minute with offset and category must match. Unknown direction requires a separate
 verified incoming proof bound to the full fingerprint, profile and minute.
-Grouped receipts, duplicate references or candidates, approximate times and
+Conflicting receipts, duplicate candidates, approximate times and
 conflicts reject the whole preview. Ambiguous dates for the same identity also
 fail closed. The result is a tuple of local candidate fingerprints in input
 order. It has no delivery authority and creates no ledger entries. Reuse across
 separate previews cannot be detected without a future approval ledger.
+
+For a verified group pass one `GroupReceipt` with its exact visible count
+(2–30) and an ordered tuple of `Position` records numbered 1 through that count.
+Check the entire original receipt independently before setting confirmed.
+Every position must identify the same profile, category and incoming direction.
+Supply the full fingerprint, exact employer and vacancy, dated event minute
+and literal event text for that position. The text must equal the stored excerpt
+without normalization or paraphrase. Empty and potentially truncated excerpts
+at the capture limit are rejected. The helper cannot authenticate a receipt
+or establish that an upstream UI did not shorten text before capture.
+
+Within the supplied batch the same chat and message bind one immutable group.
+An identical replay contributes candidates once. Reordered or conflicting
+groups, reused fingerprints and overlap with a single receipt fail closed.
+Provide one independent proof per unknown incoming event. Re-submit all prior
+bindings needed for comparison on each call. There is no persistent history,
+automatic parsing of Telegram posts, delivery decision or queue update.

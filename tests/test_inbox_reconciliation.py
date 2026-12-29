@@ -75,3 +75,89 @@ class Preview(TestCase):
         with self.assertRaises(ValueError):
             preview(missing,[self.r],chat=-9,topics={"alpha":8})
         self.assertFalse(missing.exists())
+
+
+class Groups(TestCase):
+    def setUp(self):
+        from hhru_bot.inbox_reconciliation import GroupReceipt, Position
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "fixture.db"
+        db = sqlite3.connect(self.path)
+        schema(db)
+        self.items = tuple(Position(i, key*64, "alpha", "rejection", "incoming",
+                                    "Example", "Role "+key, f"2001-02-03T10:0{i}Z",
+                                    True, "Synthetic note "+key)
+                           for i, key in enumerate("ab", 1))
+        self.group = GroupReceipt("alpha", -9, 8, 41, 2, "rejection", True, self.items)
+        with db:
+            for x in self.items:
+                db.execute("""INSERT INTO work_events
+                    (fingerprint,profile,company,vacancy,visible_time,kind,state,excerpt)
+                    VALUES (?,?,?,?,?,?,?,?)""",
+                    (x.fingerprint,x.profile,x.company,x.vacancy,x.event_time,
+                     x.kind,"uncertain",x.text))
+        db.close()
+
+    def check(self, *groups, proofs=()):
+        before = self.path.read_bytes()
+        try:
+            return preview(self.path,groups,chat=-9,topics={"alpha":8,"beta":7},proofs=proofs)
+        finally:
+            self.assertEqual(self.path.read_bytes(),before)
+
+    def test_exact_replay(self):
+        expected = tuple(i.fingerprint for i in self.items)
+        self.assertEqual(self.check(self.group),expected)
+        self.assertEqual(self.check(self.group,self.group),expected)
+
+    def test_incomplete_or_unconfirmed(self):
+        for change in (dict(positions=self.items[:1]),dict(item_count=3),dict(item_count=1),
+                       dict(confirmed=False),dict(topic=7),dict(positions=self.items[::-1])):
+            with self.assertRaises(ValueError):
+                self.check(replace(self.group,**change))
+
+    def test_invalid_position(self):
+        a,b = self.items
+        for change in (dict(number=1),dict(number=3),dict(number=True),dict(direction="outgoing"),
+                       dict(direction="unknown"),dict(kind="incoming"),dict(profile="beta"),
+                       dict(fingerprint=a.fingerprint),dict(fingerprint=b.fingerprint[:8]),
+                       dict(company="Different"),dict(vacancy="Different"),dict(exact_minute=False),
+                       dict(text=b.text+" "),dict(text=""),dict(text=a.text),dict(event_time=a.event_time)):
+            with self.assertRaises(ValueError):
+                self.check(replace(self.group,positions=(a,replace(b,**change))))
+
+    def test_conflicts(self):
+        a,b = self.items
+        for other in (replace(self.group,message=42),
+                      replace(self.group,positions=(a,replace(b,text="Changed"))),
+                      replace(self.group,positions=(a,replace(a,number=2)))):
+            with self.assertRaises(ValueError):
+                self.check(self.group,other)
+        with self.assertRaises(ValueError):
+            self.check(replace(self.group,positions=(a,replace(a,number=2))))
+
+    def test_group_direction(self):
+        db = sqlite3.connect(self.path)
+        with db:
+            db.execute("UPDATE work_events SET kind='unknown'")
+        db.close()
+        group = replace(self.group,kind="incoming",
+                        positions=tuple(replace(x,kind="incoming") for x in self.items))
+        proofs = tuple(DirectionProof(x.profile,x.fingerprint,x.event_time,"incoming",True)
+                       for x in self.items)
+        for incomplete in ((),proofs[:1]):
+            with self.assertRaises(ValueError):
+                self.check(group,proofs=incomplete)
+        self.assertEqual(self.check(group,group,proofs=proofs),
+                         tuple(x.fingerprint for x in self.items))
+
+    def test_ambiguous_even_with_fingerprint(self):
+        db = sqlite3.connect(self.path)
+        with db:
+            db.execute("""INSERT INTO work_events
+                SELECT ?,profile,observed_utc,visible_time,company,vacancy,excerpt,kind,state,source
+                FROM work_events WHERE fingerprint=?""", ("c"*64,self.items[0].fingerprint))
+        db.close()
+        with self.assertRaises(ValueError):
+            self.check(self.group)
