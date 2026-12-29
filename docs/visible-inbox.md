@@ -278,3 +278,35 @@ observes a live pending row. Only a positive message number for the exact chat
 and topic confirms the event. Errors, including rate limits, or interruption
 after reservation require manual review. There is no automatic retry.
 Tests use synthetic records and mock receipts only.
+
+### Prospective v1.2 boundary
+
+Delivery uses `notification`. The legacy v1.1 fixture renderer remains for
+compatibility tests. Provenance is supplied by the trusted local adapter.
+The permitted labels are HH for a direct observation, Почта for mail or
+Pulse, RABGO for the external service and Telegram for a direct Telegram
+event. Unknown or mixed labels fail. A single event uses its actual local
+minute. Closures and unavailable or archived vacancies use one rejection
+reason line. Application view and status events have no standalone post.
+Feedback and review updates require an independently verified incoming
+message and reviewed summary. Discovery still treats unproven previews
+as unknown. Raw preview text is never a substitute for reviewed fields.
+
+Any existing discovery, shared or legacy market stop blocks both collection
+and delivery. A trusted host must supply the actual shared lock directory.
+For new incidents only, a separate local clearance provider may attest
+`market.coverage.v1` after independent verification of a new, terminal
+market-only discrepancy. A string label alone cannot authorize anything.
+Never derive this from a prior marker. Market completeness is a separate
+decision. The provider must recheck the account, restrictions, exact event
+set, group and topic, and absence of prior fallback delivery. Missing proof
+blocks dispatch. Operator consent and exact source and draft checks still
+apply. No provider, sender or scheduled integration is enabled here.
+
+After an ambiguous attempt, `review_ambiguous` compares the original claim
+against independently verified direct and fallback receipts by full event,
+chat, topic and positive message number. A trusted local verifier must check
+the exact channel and receipt. Absence of both receipts remains unresolved.
+A fallback receipt excludes automatic redelivery. Two receipts require
+duplicate review. All outcomes are advice only. No state transition or
+automatic retry follows.

@@ -12,13 +12,21 @@ class Transport(TestCase):
         schema(db)
         with db:
             db.execute("INSERT INTO work_events VALUES(?,?,?,?,?,?,?,?,?,?)",
-                       ("sample","alpha","today","12:00","A&B","<Example>","Rejection","rejection",
-                        "pending","synthetic"))
+                       ("sample","alpha","today","2001-02-03T12:00:00Z","A&B","<Example>","Rejection","rejection",
+                        "pending","direct_hh"))
         self.client=Mock()
         self.client.verify.return_value=True
         self.client.post.return_value=(200,dict(ok=True,result=dict(
             message_id=8,chat={"id":-1},message_thread_id=7)))
         self.policy=dict(chat=-1,topics={"alpha":7},zone="UTC",approved_fields={"sample","second"})
+
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from hhru_bot.inbox_scope import Clearance, Scope
+        tmp=TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.policy.update(folder=Path(tmp.name),shared=Path(tmp.name),
+            clearance=lambda p,k:Clearance(Scope.CLEAR,p,k,-1,7,True,False,True,True))
 
     def send(self,now=100,approved=True):
         return dispatch(self.db,"alpha",["sample"],policy=self.policy,client=self.client,

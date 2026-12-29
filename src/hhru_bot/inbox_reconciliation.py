@@ -147,3 +147,45 @@ def preview(path, receipts, *, chat, topics, proofs=()):
             return _compare(db, tuple(receipts), chat, topics, proofs)
     except (sqlite3.Error, TypeError, AttributeError, OSError, OverflowError):
         raise ValueError("preview_unavailable") from None
+
+
+@dataclass(frozen=True)
+class ReceiptEvidence:
+    fingerprint: str
+    chat: int
+    topic: int
+    message: int
+    verified: bool
+
+
+def review_ambiguous(db, fingerprint, *, chat, topic, direct, fallback, fallback_checked, verify_receipt):
+    """Read-only operator advice, never changes a state or requests another send.
+
+    Trusted external review must bind each receipt to the exact event and
+    original Telegram destination, including the message number.
+    """
+    if (not re.fullmatch("[a-f0-9]{64}", fingerprint) or type(chat) is not int or chat >= 0
+            or type(topic) is not int or topic <= 0 or fallback_checked is not True):
+        raise ValueError("unverified_review")
+    claims = db.execute("""SELECT e.state, r.destination, r.topic, r.message_id
+        FROM work_events e JOIN work_receipts r ON r.event=e.fingerprint
+        WHERE e.fingerprint=?""", (fingerprint,)).fetchall()
+    if len(claims) != 1 or tuple(claims[0][:3]) != ("ambiguous", chat, topic):
+        raise ValueError("not_an_ambiguous_claim")
+    for channel, item in (("direct", direct), ("fallback", fallback)):
+        if item is not None and (type(item) is not ReceiptEvidence or item.verified is not True
+                or item.fingerprint != fingerprint or type(item.chat) is not int or item.chat != chat
+                or type(item.topic) is not int or item.topic != topic
+                or type(item.message) is not int or item.message <= 0
+                or not callable(verify_receipt) or verify_receipt(channel, item) is not True):
+            raise ValueError("receipt_mismatch")
+    recorded = claims[0][3]
+    if recorded is not None and (direct is None or direct.message != recorded):
+        raise ValueError("conflicting_number")
+    if direct is not None and db.execute(
+            "SELECT 1 FROM work_receipts WHERE destination=? AND message_id=? AND event<>?",
+            (chat, direct.message, fingerprint)).fetchone():
+        raise ValueError("receipt_reused")
+    if fallback is not None:
+        return "duplicate_review" if direct is not None else "fallback_seen"
+    return "direct_seen" if direct is not None else "unresolved"

@@ -141,7 +141,7 @@ def active(root):
     return False
 
 
-def run(root,command,reader=scan):
+def run(root,command,reader=scan,*,shared=None):
     private(root,True)
     path=root/"discovery.sqlite3"
     if path.exists() or path.is_symlink():
@@ -160,6 +160,9 @@ def run(root,command,reader=scan):
             db.close()
     if command!="discover" or stop.exists():
         raise ValueError("stopped")
+    from .inbox_scope import source_guard
+    shared = root if shared is None else shared
+    source_guard(root, shared)
     if diag.waiting(root):
         return {"skipped":True,"reason":"local_backoff"}
     with os.fdopen(os.open(root/"discovery.lock",os.O_CREAT|os.O_NOFOLLOW|os.O_RDWR,0o600),"r+") as lock:
@@ -167,6 +170,7 @@ def run(root,command,reader=scan):
         slot=int(datetime.now(timezone.utc).timestamp()//300)
         if int(lock.read() or -1)>=slot:
             return {"skipped":True}
+        source_guard(root, shared)
         stop.touch(mode=0o600,exist_ok=False)
         lock.seek(0)
         lock.write(str(slot))
@@ -235,7 +239,7 @@ def coordinated(args):
             fcntl.flock(shared,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
             return {"skipped":True,"reason":"shared_lock"}
-        return run(args.root,args.command)
+        return run(args.root,args.command,shared=args.shared_lock.parent)
 
 
 def main():

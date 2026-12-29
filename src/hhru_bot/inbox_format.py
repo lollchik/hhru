@@ -59,7 +59,7 @@ def event_clock(row, fields, zone):
     return "время не указано"
 
 
-def render(rows,checked,reviewed=None,*,zone="UTC"):
+def render(rows,checked,reviewed=None,*,zone="UTC",_source="HH"):
     """Match design v1.1.0; only reviewed, location-free optional fields are rendered."""
     reviewed=reviewed or {}
     if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d",checked):
@@ -101,7 +101,7 @@ def render(rows,checked,reviewed=None,*,zone="UTC"):
         if fields.get("deadline"):
             block.append(line("Срок",fields["deadline"]))
         block.append(line("Что требуется",fields.get("action") or "Уточнить."))
-        block.append(line("Источник","HH"))
+        block.append(line("Источник",_source))
         parts.append("\n".join(block))
     body="\n\n".join(parts)
     if visible_units(body)>3500:
@@ -114,4 +114,33 @@ def render_event(row, fields, *, zone):
     if "time" in fields:
         raise ValueError("time_override")
     clock = event_clock(row, {}, zone)
-    return render([row], clock, {row["fingerprint"]: fields}, zone=zone)
+    return notification([row], clock, {row["fingerprint"]: fields}, zone=zone)
+
+
+SOURCES = {"visible_chat_list":"HH", "direct_hh":"HH", "email":"Почта",
+           "pulse":"Почта", "rabgo":"RABGO", "telegram":"Telegram"}
+CLOSURES = {"closed":"Вакансия закрыта.", "vacancy_closed":"Вакансия закрыта.",
+            "vacancy_archived":"Вакансия в архиве.", "vacancy_unavailable":"Вакансия недоступна."}
+
+
+def notification(rows, checked, reviewed=None, *, zone="UTC"):
+    """v1.2 delivery boundary. The original render function retains v1.1 fixtures."""
+    rows = [dict(row) for row in rows]
+    labels = {SOURCES.get(row.get("source")) for row in rows}
+    if len(labels) != 1 or None in labels:
+        raise ValueError("unknown_or_mixed_source")
+    clean = {}
+    for row in rows:
+        key, kind = row["fingerprint"], row["kind"]
+        fields = dict((reviewed or {}).get(key, {}))
+        if "time" in fields or kind in ("application_viewed","application_status"):
+            raise ValueError("unsupported_notification")
+        if category(kind) == "incoming" and fields.get("incoming_verified") is not True:
+            raise ValueError("direction_missing")
+        if kind in CLOSURES:
+            fields.pop("summary", None)
+            fields["reason"] = CLOSURES[kind]
+        clean[key] = fields
+    if len(rows) == 1:
+        checked = event_clock(rows[0], {}, zone)
+    return render(rows, checked, clean, zone=zone, _source=labels.pop())

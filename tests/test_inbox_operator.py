@@ -34,6 +34,8 @@ class Operator(TestCase):
                              "uncertain","visible_chat_list"))
         self.policy = dict(chat=-9,topics={"alpha":8},zone="Etc/GMT-2",approved_fields={key},
                            reviewed={key:dict(summary="Sample.",reason="Не указана.",action="None.")})
+        from hhru_bot.inbox_scope import Clearance, Scope
+        self.policy["clearance"] = lambda p,k: Clearance(Scope.CLEAR,p,k,-9,8,True,False,True,True)
         self.client = Mock()
         self.client.verify.return_value = True
         self.reply = (200,dict(ok=True,result=dict(chat=dict(id=-9),message_thread_id=8,message_id=5)))

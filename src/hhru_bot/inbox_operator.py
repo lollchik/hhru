@@ -10,6 +10,7 @@ import sqlite3
 import time
 
 from .inbox_format import render_event
+from .inbox_scope import ready, source_guard as _guard
 
 
 @dataclass(frozen=True)
@@ -70,15 +71,6 @@ def _packet(db, event, policy):
                 parse_mode="HTML", link_preview_options={"is_disabled":True})
 
 
-def _guard(folder, shared):
-    for path in (folder / "discovery.stop", shared / "halt", shared / "market-halt"):
-        try:
-            path.lstat()
-        except FileNotFoundError:
-            continue
-        raise ValueError("stopped")
-
-
 def review_once(folder, shared, event, *, policy, verify_owner, verify_source,
                 client=None, commit=False):
     """Trusted local adapter supplies both independently verified attestations."""
@@ -112,6 +104,7 @@ def review_once(folder, shared, event, *, policy, verify_owner, verify_source,
         if not commit:
             return "dry_run"
         _guard(folder, shared)
+        ready(policy, event.profile, [key], folder, shared)
         if client is None or client.verify(event.chat, event.topic) is not True:
             raise ValueError("destination_unverified")
         db.execute("PRAGMA synchronous=FULL")
@@ -127,6 +120,7 @@ def review_once(folder, shared, event, *, policy, verify_owner, verify_source,
             db.execute("""CREATE TABLE IF NOT EXISTS operator_claims(
                 event TEXT PRIMARY KEY, reference_hash TEXT UNIQUE, decision_hash TEXT,
                 draft_hash TEXT, approved_at INTEGER, transition TEXT)""")
+            ready(policy, event.profile, [key], folder, shared)
             now = int(time.time())
             if db.execute("SELECT 1 FROM work_receipts WHERE retry_at>?", (now,)).fetchone():
                 raise ValueError("backoff")
@@ -146,6 +140,7 @@ def review_once(folder, shared, event, *, policy, verify_owner, verify_source,
             _guard(folder, shared)
         try:
             _guard(folder, shared)
+            ready(policy, event.profile, [key], folder, shared)
             if event.expires <= time.time():
                 return "ambiguous"
             status, reply = client.post(body)

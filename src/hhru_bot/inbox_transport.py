@@ -2,7 +2,8 @@
 import sqlite3
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from .inbox_format import render
+from .inbox_format import render, notification
+from .inbox_scope import ready
 
 
 def dispatch(db, profile, ids, *, policy, client, now, approved=False):
@@ -25,7 +26,7 @@ def dispatch(db, profile, ids, *, policy, client, now, approved=False):
         return rows
     def packet(rows):
         return dict(chat_id=chat,message_thread_id=topic,parse_mode="HTML",
-                    text=render(rows,datetime.fromtimestamp(now,ZoneInfo(policy["zone"])).strftime("%H:%M"),
+                    text=notification(rows,datetime.fromtimestamp(now,ZoneInfo(policy["zone"])).strftime("%H:%M"),
                                 policy.get("reviewed"),zone=policy["zone"]),
                     link_preview_options={"is_disabled":True})
     rows=load()
@@ -36,21 +37,27 @@ def dispatch(db, profile, ids, *, policy, client, now, approved=False):
         return "dry_run"
     if not set(ids)<=set(policy.get("approved_fields",())):
         return "blocked"
-    if not client.verify(chat,topic):
+    def guard():
+        if not policy.get("folder") or not policy.get("shared"):
+            raise ValueError("missing_guard")
+        ready(policy, profile, ids, policy["folder"], policy["shared"])
+    guard()
+    if client.verify(chat,topic) is not True:
         return "blocked"
     db.execute("""CREATE TABLE IF NOT EXISTS work_receipts(
         event TEXT PRIMARY KEY, destination INTEGER, topic INTEGER, attempts INTEGER,
         retry_at INTEGER, message_id INTEGER)""")
     with db:
         db.execute("BEGIN IMMEDIATE")
+        guard()
         current=load()
         if any(r["state"]!="pending" for r in current) or packet(current)!=body:
             return "suppressed"
         if db.execute("SELECT 1 FROM work_receipts WHERE retry_at>?",(now,)).fetchone():
             return "backoff"
         for key in ids:
-            prev=db.execute("SELECT destination,topic FROM work_receipts WHERE event=?",(key,)).fetchone()
-            if prev and tuple(prev)!=(chat,topic):
+            prev=db.execute("SELECT destination,topic,message_id FROM work_receipts WHERE event=?",(key,)).fetchone()
+            if prev and tuple(prev)!=(chat,topic,None):
                 return "blocked"
         for key in ids:
             db.execute("UPDATE work_events SET state='ambiguous' WHERE fingerprint=?",(key,))
@@ -61,9 +68,12 @@ def dispatch(db, profile, ids, *, policy, client, now, approved=False):
     number=None
     delay=4
     try:
+        guard()
         status,response=client.post(body)
         result=response.get("result",{})
         if (status==200 and response.get("ok") is True
+                and type(result.get("message_thread_id")) is int
+                and type(result.get("chat",{}).get("id")) is int
                 and result.get("chat",{}).get("id")==chat and result.get("message_thread_id")==topic
                 and type(result.get("message_id")) is int and result["message_id"]>0):
             number=result["message_id"]
