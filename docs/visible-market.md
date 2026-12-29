@@ -95,3 +95,15 @@ and contact checks. Missing evidence is a refusal. Never retry a failed or
 interrupted attempt. The exclusive incident directory preserves operator
 time, reason, decision and, on success, the original marker by atomic rename.
 The original diagnostic and claim are retained. No report rerun is requested.
+
+### Prospective scope decision
+
+Only a newly completed, independently checked scan with a verified owner,
+no shared stop or restriction and an unambiguous terminal page can produce
+`market.coverage.v1` for a pure counter discrepancy. It explicitly prevents
+acceptance as full analytics. Duplicates, caps, malformed evidence and unknown
+or protective failures remain shared. The independent verifier must bind the
+whole sample to the current run. A label alone is never authorization.
+This optional assessment does not change the renderer, original stop markers,
+daily scheduling or recovery. It grants no notification or sending capability.
+Never classify historical markers through this interface.
