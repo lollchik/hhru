@@ -1,23 +1,38 @@
 import copy
+import re
 import unittest
 from html.parser import HTMLParser
 from xml.etree import ElementTree as ET
 
 from render_complete import (
     REPORT, DEMO, WORK, UNKNOWN, aggregate, cell, formatted_row, validate_demo,
-    artifacts, build_complete_html, pin_lines
+    artifacts, build_complete_html, pin_lines, individual_cards, review_entry, fixture_meta
 )
 
 
 class PreviewParser(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.article = self.tables = 0
+        self.article = self.tables = self.scripts = 0
+        self.cards = {}
+        self.filters = set()
+        self.views = set()
+        self.ids = set()
         self.external_sources = []
 
     def handle_starttag(self, tag, attrs):
         self.article += tag == "article"
         self.tables += tag == "table"
+        self.scripts += tag == "script"
+        attrs_dict = dict(attrs)
+        if "id" in attrs_dict:
+            self.ids.add(attrs_dict["id"])
+        if tag == "article":
+            self.cards[attrs_dict["id"]] = attrs_dict
+        if tag == "button" and "data-filter" in attrs_dict:
+            self.filters.add(attrs_dict["data-filter"])
+        if tag == "button" and "data-view" in attrs_dict:
+            self.views.add(attrs_dict["data-view"])
         self.external_sources.extend(value for key, value in attrs if key in ("src", "href") and value)
 
 
@@ -91,11 +106,19 @@ class CompleteTests(unittest.TestCase):
         self.assertEqual(p.external_sources, [])
         self.assertIn("Данные с аккаунтов HH", data)
         self.assertIn("1️⃣2️⃣", data)
-        self.assertNotIn("<script", data)
+        self.assertEqual(p.scripts, 1)
+        self.assertIn("themeToggle", p.ids)
+        self.assertIn("mobileToggle", p.ids)
+        self.assertEqual(p.filters, {"all", "single", "group"})
+        self.assertEqual(p.views, {"all", "work", "rejection", "message", "invitation", "meeting_change", "test", "offer", "status", "stats", "pins", "rules"})
+        for fixture in WORK:
+            category, count, _ = fixture_meta(fixture)
+            self.assertEqual(p.cards[fixture["id"]]["data-category"], category)
+            self.assertEqual(p.cards[fixture["id"]]["data-mode"], "single" if count == 1 else "group")
 
     def test_svg_valid_and_editable_primitives(self):
         output = artifacts()
-        self.assertEqual(len(output), 4)
+        self.assertEqual(len(output), 33)
         ns = {"s": "http://www.w3.org/2000/svg"}
         expected = {
             "figma-vectors/messages.svg": {v["id"] for v in WORK},
@@ -115,6 +138,36 @@ class CompleteTests(unittest.TestCase):
             for r in root.findall(".//s:rect", ns):
                 self.assertLessEqual(float(r.get("x")) + float(r.get("width")), w)
                 self.assertLessEqual(float(r.get("y")) + float(r.get("height")), h)
+
+    def test_review_entry_has_every_svg(self):
+        svg = individual_cards()
+        self.assertEqual(len(svg), 28)
+        page = review_entry()
+        self.assertEqual(page.count("<details"), 28)
+        self.assertEqual(page.count("</details>"), 28)
+        self.assertEqual(page.count("| :--- | ---: | ---: | ---: | ---: |"), 11)
+        links = set(re.findall(r"\(v1\.1\.0/(review-cards/[A-Z][0-9]{2}\.svg)\)", page))
+        self.assertEqual(links, set(svg))
+        ns = {"s": "http://www.w3.org/2000/svg"}
+        for path, content in svg.items():
+            ident = path.split("/")[-1].split(".")[0]
+            root = ET.fromstring(content)
+            self.assertEqual({g.get("id") for g in root.findall(".//s:g", ns)}, {ident})
+            self.assertTrue(root.findall(".//s:text", ns))
+            self.assertFalse(root.findall(".//s:image", ns))
+            self.assertFalse(root.findall(".//s:script", ns))
+            w, h = int(root.get("width")), int(root.get("height"))
+            self.assertLessEqual(w, 920)
+            self.assertGreaterEqual(h, 100)
+            for r in root.findall(".//s:rect", ns):
+                self.assertLessEqual(float(r.get("x")) + float(r.get("width")), w)
+                self.assertLessEqual(float(r.get("y")) + float(r.get("height")), h)
+
+    def test_group_filter_uses_deduplicated_counts(self):
+        sample = {f["id"]: fixture_meta(f) for f in WORK}
+        self.assertEqual(sample["R06"][1], 1)
+        self.assertEqual(sample["M05"][1], 3)
+        self.assertEqual(sample["M06"][1], 12)
 
     def test_deterministic_artifacts(self):
         self.assertEqual(artifacts(), artifacts())
