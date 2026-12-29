@@ -1,0 +1,73 @@
+import json
+import unittest
+from pathlib import Path
+from render import SPEC, render_messages, count_emoji, build_preview, visible_units, MAX_VISIBLE_UNITS
+
+
+class DesignTests(unittest.TestCase):
+    def setUp(self):
+        self.examples = {v["id"]: v for v in json.loads((Path(__file__).with_name("examples.json")).read_text(encoding="utf-8"))}
+
+    def render(self, name):
+        fixture = self.examples[name]
+        return render_messages(fixture["events"], fixture["time"])
+
+    def test_examples(self):
+        self.assertEqual(len(self.examples), 18)
+        for key in self.examples:
+            self.assertTrue(self.render(key), key)
+
+    def test_refusals(self):
+        for key in ("R01", "R02", "R03"):
+            self.assertTrue(self.render(key)[0].startswith("<b>❌ Отказ"))
+        self.assertTrue(self.render("R04")[0].startswith("<b>2️⃣ ❌ Отказы"))
+        self.assertTrue(self.render("R05")[0].startswith("<b>3️⃣ ❌ Отказы"))
+
+    def test_single_message_category(self):
+        for key in ("M01", "M02", "M03"):
+            self.assertTrue(self.render(key)[0].startswith("<b>💬 Новое сообщение"))
+        self.assertTrue(self.render("M04")[0].startswith("<b>2️⃣ 💬 Новые сообщения"))
+
+    def test_duplicate_sources(self):
+        one = self.render("R06")[0]
+        self.assertTrue(one.startswith("<b>❌ Отказ"))
+        self.assertIn("Пульс", one)
+        self.assertTrue(self.render("M05")[0].startswith("<b>3️⃣ 💬 Новые сообщения"))
+
+    def test_no_mixed_categories(self):
+        events = self.examples["R04"]["events"] + self.examples["M04"]["events"]
+        messages = render_messages(events, "13:30")
+        self.assertEqual(len(messages), 2)
+        self.assertIn("2️⃣ ❌ Отказы", messages[0])
+        self.assertIn("2️⃣ 💬 Новые сообщения", messages[1])
+        self.assertNotIn("Компания Е", messages[0])
+        self.assertNotIn("Компания А", messages[1])
+
+    def test_multi_digit_and_length(self):
+        self.assertEqual(count_emoji(12), "1️⃣2️⃣")
+        for msg in self.render("M06"):
+            self.assertLessEqual(visible_units(msg), MAX_VISIBLE_UNITS)
+        events = [dict(self.examples["M01"]["events"][0], event_id=str(i)) for i in range(40)]
+        batches = render_messages(events, "13:30")
+        self.assertGreater(len(batches), 1)
+        self.assertEqual(sum(m.count("Работодатель:") for m in batches), 40)
+        self.assertTrue(all(visible_units(m) <= MAX_VISIBLE_UNITS for m in batches))
+
+    def test_escaping_and_empty(self):
+        self.assertEqual(render_messages([], "13:30"), [])
+        event = dict(self.examples["M01"]["events"][0], content="<script>&")
+        self.assertIn("&lt;script&gt;&amp;", render_messages([event], "13:30")[0])
+
+    def test_conflicting_duplicates(self):
+        first = self.examples["M01"]["events"][0]
+        with self.assertRaises(ValueError):
+            render_messages([first, dict(first, content="another")], "13:30")
+
+    def test_preview_version(self):
+        preview = build_preview()
+        self.assertIn(SPEC["version"], preview)
+        self.assertEqual(preview.count("<article>"), 18)
+
+
+if __name__ == "__main__":
+    unittest.main()
