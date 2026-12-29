@@ -107,3 +107,11 @@ def render(rows,checked,reviewed=None,*,zone="UTC"):
     if visible_units(body)>3500:
         raise ValueError("split_required")
     return body
+
+
+def render_event(row, fields, *, zone):
+    """Single operator decision uses only the captured, offset-aware event time."""
+    if "time" in fields:
+        raise ValueError("time_override")
+    clock = event_clock(row, {}, zone)
+    return render([row], clock, {row["fingerprint"]: fields}, zone=zone)

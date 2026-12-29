@@ -250,3 +250,31 @@ groups, reused fingerprints and overlap with a single receipt fail closed.
 Provide one independent proof per unknown incoming event. Re-submit all prior
 bindings needed for comparison on each call. There is no persistent history,
 automatic parsing of Telegram posts, delivery decision or queue update.
+
+### Operator approval of one uncertain rejection
+
+The optional local `inbox_operator.review_once` has no scheduler or CLI binding.
+Supply trusted deployment directories for the queue and shared locks. The adapter
+must authenticate the owner decision and independent corroboration separately,
+bind both to the exact decision digest, and check their validity again on claim.
+Use two distinct, read-only local verifiers. Their provenance cannot be inferred
+from Python callable identity. Reference, expiry, full event fingerprint, exact
+queue excerpt and identity, destination and approved HTML are bound together.
+Never record raw approvals, drafts or credentials in logs or source control.
+
+Only a known rejection from the visible list is eligible. The single-event
+renderer derives the header minute from the offset-aware captured time in the
+configured zone. An unknown time or a time override cannot be used. Regular
+batch rendering retains its check time. Dry-run is the default. No client is
+called during dry-run. Existing shared, market or discovery stops and busy locks
+block the procedure. Existing receipts, duplicate approval references, changes
+between checks and global backoff also prevent a new claim.
+
+For a separately authorized single attempt the trusted adapter must provide the
+existing destination-verifying transport client and explicit commit consent.
+The approval ledger contains hashes, time and the transition. Pending and the
+ambiguous reservation share an immediate transaction so a general sender never
+observes a live pending row. Only a positive message number for the exact chat
+and topic confirms the event. Errors, including rate limits, or interruption
+after reservation require manual review. There is no automatic retry.
+Tests use synthetic records and mock receipts only.
