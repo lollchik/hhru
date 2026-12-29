@@ -1,51 +1,8 @@
 """One profile, category and topic per batch. No automatic dispatch."""
-import html
 import sqlite3
-
-TITLES={"rejection":"❌ Отказ","incoming":"💬 Сообщение","invitation":"📩 Приглашение"}
-
-
-def category(kind):
-    if kind in ("closed","rejection"):
-        return "rejection"
-    if kind in ("question","incoming"):
-        return "incoming"
-    if kind=="invitation":
-        return kind
-    raise ValueError("unconfirmed_category")
-
-
-def render(rows,label):
-    """Only locally approved work fields. Never include a location or source label."""
-    if not 1<=len(rows)<=9 or len({r["profile"] for r in rows})!=1:
-        raise ValueError("invalid_batch")
-    kinds={category(r["kind"]) for r in rows}
-    if len(kinds)!=1 or len({r["fingerprint"] for r in rows})!=len(rows):
-        raise ValueError("mixed_or_duplicate")
-    kind=kinds.pop()
-    title=TITLES[kind]+(" "+str(len(rows))+"️⃣" if len(rows)>1 else "")
-    parts=["<b>"+title+"</b>","<b>"+html.escape(label)+"</b>"]
-    for row in rows:
-        if row["state"]!="pending":
-            raise ValueError("not_pending")
-        line="<b>"+html.escape(row["company"])+"</b> · "+html.escape(row["vacancy"])
-        line+=" · "+html.escape(row["visible_time"])
-        if row["kind"]=="closed":
-            line+="\nВакансия закрыта"
-        elif kind=="incoming":
-            line+="\n"+html.escape(row["excerpt"][:200])
-        elif kind=="rejection":
-            reason={"отказ: вакансия закрыта":"Вакансия закрыта",
-                    "rejection: position closed":"Вакансия закрыта",
-                    "отказ: не подошли":"Не подошли",
-                    "rejection: not suitable":"Не подошли"}.get(row["excerpt"].casefold())
-            if reason:
-                line+="\n"+reason
-        parts.append(line)
-    body="\n\n".join(parts)
-    if len(body)>3900:
-        raise ValueError("split_required")
-    return body
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from .inbox_format import render
 
 
 def dispatch(db, profile, ids, *, policy, client, now, approved=False):
@@ -54,7 +11,7 @@ def dispatch(db, profile, ids, *, policy, client, now, approved=False):
     topics=policy["topics"]
     topic=topics[profile]
     if (type(chat) is not int or chat>=0 or type(topic) is not int or topic<=0
-            or len(set(topics.values()))!=len(topics) or not 1<=len(ids)<=9):
+            or len(set(topics.values()))!=len(topics) or not 1<=len(ids)<=30):
         raise ValueError("invalid_destination")
     db.row_factory=sqlite3.Row
     def load():
@@ -68,7 +25,8 @@ def dispatch(db, profile, ids, *, policy, client, now, approved=False):
         return rows
     def packet(rows):
         return dict(chat_id=chat,message_thread_id=topic,parse_mode="HTML",
-                    text=render(rows,policy["labels"][profile]),
+                    text=render(rows,datetime.fromtimestamp(now,ZoneInfo(policy["zone"])).strftime("%H:%M"),
+                                policy.get("reviewed")),
                     link_preview_options={"is_disabled":True})
     rows=load()
     if any(r["state"]!="pending" for r in rows):
@@ -76,6 +34,8 @@ def dispatch(db, profile, ids, *, policy, client, now, approved=False):
     body=packet(rows)
     if not approved:
         return "dry_run"
+    if not set(ids)<=set(policy.get("approved_fields",())):
+        return "blocked"
     if not client.verify(chat,topic):
         return "blocked"
     db.execute("""CREATE TABLE IF NOT EXISTS work_receipts(

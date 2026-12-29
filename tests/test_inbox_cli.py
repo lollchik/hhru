@@ -51,3 +51,12 @@ class Cli(TestCase):
             out=window(ctx,dict(owner=["Alpha","Beta"]))
             self.assertEqual(out['rows'][0]['preview'],'Invitation')
             b.close()
+
+    def test_running_is_not_halted(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name)
+            def reader(db,path):
+                status=run(path,"status")
+                self.assertTrue(status["running"])
+                self.assertFalse(status["halted"])
+            self.assertFalse(run(root,"discover",reader)["running"])

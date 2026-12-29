@@ -18,7 +18,7 @@ class Transport(TestCase):
         self.client.verify.return_value=True
         self.client.post.return_value=(200,dict(ok=True,result=dict(
             message_id=8,chat={"id":-1},message_thread_id=7)))
-        self.policy=dict(chat=-1,topics={"alpha":7},labels={"alpha":"Alpha"})
+        self.policy=dict(chat=-1,topics={"alpha":7},zone="UTC",approved_fields={"sample","second"})
 
     def send(self,now=100,approved=True):
         return dispatch(self.db,"alpha",["sample"],policy=self.policy,client=self.client,
@@ -62,13 +62,14 @@ class Transport(TestCase):
         self.db.row_factory=sqlite3.Row
         row=dict(self.db.execute("SELECT * FROM work_events").fetchone())
         closed=dict(row,kind="closed",fingerprint="other")
-        self.assertIn("2️⃣",render([row,closed],"Alpha"))
-        self.assertIn("Вакансия закрыта",render([closed],"Alpha"))
+        self.assertIn("2️⃣",render([row,closed],"16:25"))
+        self.assertIn("Вакансия закрыта",render([closed],"16:25"))
         question=dict(row,kind="question",fingerprint="question")
-        self.assertIn("💬",render([question,dict(row,kind="incoming")],"Alpha"))
+        self.assertIn("💬",render([question,dict(row,kind="incoming")],"16:25",
+                      {"question":{"summary":"Sample"},"sample":{"summary":"Example"}}))
         for invalid in (question,dict(closed,profile="beta"),dict(closed,state="uncertain")):
             with self.assertRaises(ValueError):
-                render([row,invalid],"Alpha")
+                render([row,invalid],"16:25")
 
     @patch("http.client.HTTPSConnection")
     def test_https_mock(self,https):
@@ -91,3 +92,30 @@ class Transport(TestCase):
         self.assertEqual(dispatch(self.db,"alpha",["second"],policy=self.policy,
                                   client=self.client,now=110,approved=True),"confirmed")
         self.assertEqual(self.send(120),"suppressed")
+
+    def test_exact_contract(self):
+        self.db.row_factory=sqlite3.Row
+        row=dict(self.db.execute("SELECT * FROM work_events").fetchone())
+        row["excerpt"]="Private raw location"
+        row["city"]="Private location"
+        body=render([row],"16:25")
+        self.assertEqual(body,"<b>❌ Отказ · 16:25</b>\n\n<b>Работодатель:</b> A&amp;B\n"
+                         "<b>Вакансия:</b> &lt;Example&gt;\n<b>Причина:</b> не указана\n"
+                         "<b>Источник:</b> HH")
+        for kind,name in [("invitation","📅 Приглашение"),("meeting_change","🔄 Изменение встречи"),
+                          ("test","📝 Тестовое"),("offer","🤝 Предложение"),("status","👁️ Статус")]:
+            self.assertTrue(render([dict(row,kind=kind)],"16:25").startswith(f"<b>{name} · 16:25</b>"))
+        rows=[dict(row,fingerprint=str(i)) for i in range(12)]
+        self.assertTrue(render(rows,"16:25").startswith("<b>1️⃣2️⃣ ❌ Отказы · 16:25</b>"))
+        self.assertTrue(render(rows[:2],"16:25").startswith("<b>2️⃣ ❌ Отказы · 16:25</b>"))
+        with self.assertRaises(ValueError):
+            render([dict(row,kind="message")],"16:25")
+        with self.assertRaises(ValueError):
+            render([dict(row,company="😀"*2000)],"16:25")
+        text=render([dict(row,kind="question")],"16:25",
+                    {"sample":{"summary":"A<B","deadline":"Friday","action":"Confirm"}})
+        self.assertTrue(text.startswith("<b>💬 Новое сообщение · 16:25</b>"))
+        self.assertIn("<b>Что написали / изменилось:</b> A&lt;B",text)
+        self.assertIn("<b>Срок:</b> Friday",text)
+        self.assertIn("<b>Что требуется:</b> Confirm",text)
+        self.assertNotIn("Private",text)

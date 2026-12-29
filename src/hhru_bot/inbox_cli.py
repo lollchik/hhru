@@ -115,6 +115,19 @@ def scan(db, root):
         browser.close()
 
 
+def active(root):
+    path=root/"discovery.lock"
+    if not path.exists():
+        return False
+    private(path)
+    with path.open("r") as lock:
+        try:
+            fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
 def run(root,command,reader=scan):
     private(root,True)
     path=root/"discovery.sqlite3"
@@ -122,13 +135,14 @@ def run(root,command,reader=scan):
         private(path)
     stop=root/"discovery.stop"
     if command=="status":
+        running=active(root)
         if not path.exists():
-            return {"configured":False,"halted":stop.exists()}
+            return {"configured":False,"running":running,"halted":not running and stop.exists()}
         db=sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True)
         try:
             return dict(windows=db.execute("SELECT * FROM windows").fetchall(),
                         states=dict(db.execute("SELECT state,count(*) FROM work_events GROUP BY state")),
-                        coverage="partial",halted=stop.exists(),delivery=False)
+                        coverage="partial",running=running,halted=not running and stop.exists(),delivery=False)
         finally:
             db.close()
     if command!="discover" or stop.exists():
