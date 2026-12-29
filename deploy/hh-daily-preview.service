@@ -1,0 +1,10 @@
+[Unit]
+Description=Local daily table preview
+ConditionPathExists=%h/.config/hh-daily/input.json
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/env python3 -m hhru_bot.daily_tables %h/.config/hh-daily/input.json
+StandardOutput=truncate:%h/.config/hh-daily/preview.html
+StandardError=null
+NoNewPrivileges=yes
