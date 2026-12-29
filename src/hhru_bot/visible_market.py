@@ -1,5 +1,8 @@
+import json
+import logging
 import re
 import time
+from datetime import datetime, timezone
 from urllib.parse import urlsplit, parse_qsl
 from .home_metrics import MARKERS, parse
 from .visible_salary import aggregate
@@ -84,26 +87,195 @@ def advance(nav,number,initial):
 
 
 
-def recommendations(home, read, max_pages=3):
-    """read(url, results) performs guarded navigation in the verified context."""
-    if type(max_pages) is not int or not 1<=max_pages<=20:
+LOG = logging.getLogger(__name__)
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+
+
+class MarketCoverageError(ValueError):
+    """Unsafe/ambiguous page evidence: no aggregate may be returned."""
+    def __init__(self, reason, coverage):
+        super().__init__(reason)
+        self.coverage = coverage
+
+
+def scan_pages(expected, initial, read, max_pages, diagnostic=None):
+    """Aggregate only observed cards and follow at most one validated next route.
+
+    The homepage figure is a snapshot, not an instruction to stop or a proof of
+    completion. A verified sequential link may be followed within the existing
+    page bound even when the advertised count has been reached. No retries,
+    guessed URLs, extra reads for totals, or recovery after a guarded failure.
+    """
+    if type(max_pages) is not int or not 1 <= max_pages <= 20:
         raise ValueError('invalid_limit')
-    metrics=parse(home.evaluate(MARKERS))
-    expected=metrics['recommended']
-    initial=link(home,metrics)
-    if not initial:raise ValueError('no_selected_link')
-    url=initial
-    seen=set()
-    rows=[]
-    sizes=[]
-    while url and len(sizes)<max_pages:
-        cards,nav=read(url,results)
-        fresh={row[0] for row in cards}-seen
-        if not fresh:raise ValueError('repeated_page')
-        seen.update(fresh)
-        rows.extend(row[:4] for row in cards)
+    started = time.monotonic()
+    started_utc = utc_now()
+    sizes = []
+    observed_times = []
+    expected_by_page = []
+    next_by_page = []
+    next_present_by_page = []
+    next_control_by_page = []
+    seen = set()
+    rows = []
+    visited_urls = set()
+    anomalies = []
+
+    def note(reason):
+        if reason not in anomalies:
+            anomalies.append(reason)
+
+    def finish(status, reason):
+        # No URL, vacancy/resume/account identifier, text, salary or exception
+        # detail can enter this diagnostic. Only counts, flags, fixed codes
+        # and timestamps. A caller may persist it alongside its guarded result.
+        record = dict(
+            status=status, reason=reason, anomalies=list(anomalies),
+            expected_initial=expected if type(expected) is int and expected >= 0 else None,
+            expected_final=expected_by_page[-1] if expected_by_page else None,
+            expected_by_page=list(expected_by_page),
+            raw_count=sum(sizes), unique_count=len(seen),
+            duplicate_count=sum(sizes)-len(seen),
+            page_sizes=list(sizes),
+            validated_next_by_page=list(next_by_page),
+            next_present_by_page=list(next_present_by_page),
+            next_control_by_page=list(next_control_by_page),
+            next_present=next_present_by_page[-1] if next_present_by_page else None,
+            validated_next=next_by_page[-1] if next_by_page else None,
+            page_observed_utc=list(observed_times),
+            started_utc=started_utc, observed_utc=utc_now(),
+            elapsed_ms=round((time.monotonic()-started)*1000),
+        )
+        log = LOG.info if status == 'complete' else LOG.warning
+        log('market_coverage %s', json.dumps(record, sort_keys=True))
+        if diagnostic is not None:
+            try:
+                diagnostic(dict(record))
+            except Exception:
+                # A logging sink must never mask the original guarded failure.
+                LOG.warning('market_coverage_sink_failed')
+        return record
+
+    def stop(reason):
+        raise MarketCoverageError(reason, finish('unknown', reason))
+
+    if type(expected) is not int or expected <= 0 or not initial:
+        stop('no_selected_link')
+    url = initial
+    while url and len(sizes) < max_pages:
+        if url in visited_urls:
+            stop('repeated_route')
+        visited_urls.add(url)
+        try:
+            cards, nav = read(url, results)
+        except Exception:
+            # Authorization, transport and protective parser failures stay
+            # failures. Never turn a blocked read into a plausible sample.
+            finish('unknown', 'guarded_read_failed')
+            raise
+
+        # Validate shape and identities before counting. A failed parse is
+        # unknown, not zero recommendations.
+        if (not isinstance(cards, (list, tuple)) or not cards or
+                any(not isinstance(row, (list, tuple)) or len(row) < 4
+                    or not isinstance(row[0], str) or not re.fullmatch(r'[0-9]{1,20}', row[0])
+                    for row in cards)):
+            stop('invalid_card_evidence')
+        page_keys = {row[0] for row in cards}
+        fresh = page_keys - seen
         sizes.append(len(cards))
-        url=advance(nav,len(sizes),initial)
-        if len(seen)>=expected and url:raise ValueError('count_conflict')
-    complete=not url and len(seen)==expected and not nav['next_control']
-    return dict(aggregate(rows),complete=complete,page_sizes=sizes,homepage_count=expected)
+        observed_times.append(utc_now())
+        # Optional already-observed total from the guarded adapter. The
+        # existing results() does not observe a total, so it remains None.
+        # Never reload the homepage or invent an unverified DOM selector.
+        expected_page = nav.get('expected_count') if isinstance(nav, dict) else None
+        if expected_page is not None and (type(expected_page) is not int or expected_page < 0):
+            expected_page = None
+            note('invalid_counter_evidence')
+        expected_by_page.append(expected_page)
+        if expected_page is not None and expected_page != expected:
+            note('counter_changed')
+
+        seen.update(page_keys)
+        if len(cards) != len(page_keys) or fresh != page_keys:
+            note('duplicate_cards')
+        if not isinstance(nav, dict):
+            next_by_page.append(None)
+            next_present_by_page.append(None)
+            next_control_by_page.append(None)
+            stop('invalid_pagination_evidence')
+        controls = nav.get('next_control')
+        links, pages = nav.get('links'), nav.get('pages')
+        if type(controls) is not int or controls < 0:
+            next_by_page.append(None)
+            next_present_by_page.append(None)
+            next_control_by_page.append(None)
+            stop('invalid_pagination_evidence')
+        next_control_by_page.append(bool(controls))
+        if (not isinstance(links, (list, tuple)) or not all(isinstance(v, str) for v in links)
+                or not isinstance(pages, (list, tuple)) or
+                not all(isinstance(v, (list, tuple)) and len(v) == 2 and
+                        all(isinstance(item, str) for item in v) for v in pages)):
+            next_by_page.append(None)
+            next_present_by_page.append(True if controls else None)
+            stop('invalid_pagination_evidence')
+        candidate_present = bool(controls or links or
+                                 any(label == str(len(sizes)+1) for label, _ in pages))
+        next_present_by_page.append(candidate_present)
+        if not fresh:
+            next_by_page.append(None)
+            stop('repeated_page')
+        # Advance only through the pre-existing validated page/resume guard.
+        # Never record the candidate URL itself in diagnostics.
+        try:
+            next_url = advance(nav, len(sizes), initial)
+        except (ValueError, KeyError, TypeError):
+            next_by_page.append(None)
+            stop('unconfirmed_next_route')
+        next_by_page.append(bool(next_url))
+        if next_url in visited_urls:
+            stop('repeated_route')
+        if len(seen) >= expected and next_url:
+            # The counter and the visible navigation disagree. The visible
+            # sequential route is still ordinary pagination; record the
+            # discrepancy, continue only within the configured bound, and
+            # never claim a complete set for this scan.
+            note('next_at_or_above_expected')
+        rows.extend(row[:4] for row in cards)
+        url = next_url
+
+    if url:
+        note('page_limit')
+    elif next_control_by_page[-1]:
+        note('unconfirmed_end')
+    if len(seen) != expected:
+        note('count_mismatch')
+
+    # Full coverage requires a terminal page, exact initial count, no repeated
+    # identities and no evidence of a changing or inconsistent counter.
+    complete = not url and not next_control_by_page[-1] and not anomalies
+    try:
+        sample = aggregate(rows)
+    except (ValueError, KeyError, TypeError):
+        # Inconsistent evidence for the same vacancy is protective/unknown.
+        stop('conflicting_card_evidence')
+    status = 'complete' if complete else 'partial'
+    coverage = finish(status, 'complete' if complete else anomalies[0])
+    return dict(sample, complete=complete, page_sizes=sizes,
+                homepage_count=expected, coverage=coverage)
+
+
+def recommendations(home, read, max_pages=3, diagnostic=None):
+    """read(url, results) performs guarded navigation in the verified context.
+
+    The optional callback receives aggregate-only coverage evidence, including
+    failed/partial scans. It cannot authorize further network reads.
+    """
+    if type(max_pages) is not int or not 1 <= max_pages <= 20:
+        raise ValueError('invalid_limit')
+    metrics = parse(home.evaluate(MARKERS))
+    initial = link(home, metrics)
+    return scan_pages(metrics['recommended'], initial, read, max_pages, diagnostic)
