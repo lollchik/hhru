@@ -1,0 +1,638 @@
+[
+  {
+    "id": "R01",
+    "title": "Обычный отказ",
+    "time": "13:15",
+    "events": [
+      {
+        "event_id": "demo-1",
+        "type": "rejection",
+        "employer": "Компания А",
+        "vacancy": "Python Developer",
+        "time": "13:20",
+        "sources": [
+          "Почта"
+        ],
+        "action": "Ответ не нужен."
+      }
+    ]
+  },
+  {
+    "id": "R02",
+    "title": "Вакансия закрыта",
+    "time": "13:20",
+    "events": [
+      {
+        "event_id": "demo-2",
+        "type": "vacancy_closed",
+        "employer": "Компания Б",
+        "vacancy": "Backend Developer",
+        "time": "13:20",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответ не нужен.",
+        "reason": "Вакансия закрыта"
+      }
+    ]
+  },
+  {
+    "id": "R03",
+    "title": "Вакансия архивирована",
+    "time": "13:21",
+    "events": [
+      {
+        "event_id": "demo-3",
+        "type": "vacancy_archived",
+        "employer": "Компания В",
+        "vacancy": "Data Engineer",
+        "time": "13:20",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответ не нужен.",
+        "reason": "Вакансия архивирована"
+      }
+    ]
+  },
+  {
+    "id": "R04",
+    "title": "Два отказа, разные компании",
+    "time": "13:30",
+    "events": [
+      {
+        "event_id": "demo-4",
+        "type": "rejection",
+        "employer": "Компания А",
+        "vacancy": "Python Developer",
+        "time": "13:10",
+        "sources": [
+          "Почта"
+        ],
+        "action": "Ответ не нужен."
+      },
+      {
+        "event_id": "demo-5",
+        "type": "vacancy_closed",
+        "employer": "Компания Б",
+        "vacancy": "Backend Developer",
+        "time": "13:21",
+        "sources": [
+          "Почта"
+        ],
+        "action": "Ответ не нужен.",
+        "reason": "Вакансия закрыта"
+      }
+    ]
+  },
+  {
+    "id": "R05",
+    "title": "Три отказа одного работодателя",
+    "time": "13:30",
+    "events": [
+      {
+        "event_id": "demo-6",
+        "type": "rejection",
+        "employer": "Компания Г",
+        "vacancy": "Data Analyst",
+        "time": "13:10",
+        "sources": [
+          "Почта"
+        ],
+        "action": "Ответ не нужен."
+      },
+      {
+        "event_id": "demo-7",
+        "type": "rejection",
+        "employer": "Компания Г",
+        "vacancy": "ML Engineer",
+        "time": "13:18",
+        "sources": [
+          "Почта"
+        ],
+        "action": "Ответ не нужен."
+      },
+      {
+        "event_id": "demo-8",
+        "type": "vacancy_unavailable",
+        "employer": "Компания Г",
+        "vacancy": "Data Engineer",
+        "time": "13:21",
+        "sources": [
+          "RABGO"
+        ],
+        "action": "Ответ не нужен.",
+        "reason": "Вакансия недоступна"
+      }
+    ]
+  },
+  {
+    "id": "R06",
+    "title": "Отказ с причиной и дублем источника",
+    "time": "14:25",
+    "events": [
+      {
+        "event_id": "demo-9",
+        "type": "rejection",
+        "employer": "Компания Д",
+        "vacancy": "ML Engineer",
+        "time": "14:25",
+        "sources": [
+          "Почта",
+          "HH"
+        ],
+        "action": "Ответ не нужен.",
+        "reason": "Выбрали другого кандидата."
+      },
+      {
+        "event_id": "demo-9",
+        "type": "rejection",
+        "employer": "Компания Д",
+        "vacancy": "ML Engineer",
+        "time": "14:25",
+        "sources": [
+          "RABGO"
+        ],
+        "action": "Ответ не нужен.",
+        "reason": "Выбрали другого кандидата."
+      }
+    ]
+  },
+  {
+    "id": "M01",
+    "title": "Вопрос работодателя",
+    "time": "13:26",
+    "events": [
+      {
+        "event_id": "demo-10",
+        "type": "employer_question",
+        "employer": "Компания Е",
+        "vacancy": "QA Python Engineer",
+        "time": "13:26",
+        "sources": [
+          "Почта"
+        ],
+        "action": "Подтвердить зарплатные ожидания.",
+        "content": "Уточняют, готовы ли вы на 80 000 ₽."
+      }
+    ]
+  },
+  {
+    "id": "M02",
+    "title": "Прямое обращение рекрутера",
+    "time": "13:28",
+    "events": [
+      {
+        "event_id": "demo-11",
+        "type": "recruiter_message",
+        "employer": "Компания Ж",
+        "vacancy": "Backend Developer",
+        "time": "13:28",
+        "sources": [
+          "Telegram"
+        ],
+        "action": "Ответить при заинтересованности.",
+        "content": "Уточнил, актуален ли поиск."
+      }
+    ]
+  },
+  {
+    "id": "M03",
+    "title": "Обратная связь / рассмотрение",
+    "time": "13:29",
+    "events": [
+      {
+        "event_id": "demo-12",
+        "type": "under_review",
+        "employer": "Компания З",
+        "vacancy": "Data Engineer",
+        "time": "13:29",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ожидать решения.",
+        "content": "Резюме передано руководителю. Ответят, если опыт подойдёт."
+      }
+    ]
+  },
+  {
+    "id": "M04",
+    "title": "Два входящих сообщения",
+    "time": "13:30",
+    "events": [
+      {
+        "event_id": "demo-13",
+        "type": "employer_question",
+        "employer": "Компания Е",
+        "vacancy": "QA Python Engineer",
+        "time": "13:26",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Уточняют зарплату."
+      },
+      {
+        "event_id": "demo-14",
+        "type": "recruiter_message",
+        "employer": "Компания Ж",
+        "vacancy": "Backend Developer",
+        "time": "13:28",
+        "sources": [
+          "Telegram"
+        ],
+        "action": "Ответить при интересе.",
+        "content": "Уточнил, актуален ли поиск."
+      }
+    ]
+  },
+  {
+    "id": "M05",
+    "title": "Три входящих, одно с дублем",
+    "time": "13:30",
+    "events": [
+      {
+        "event_id": "demo-15",
+        "type": "employer_question",
+        "employer": "Компания А",
+        "vacancy": "Python Developer",
+        "time": "13:15",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Просят кратко описать опыт."
+      },
+      {
+        "event_id": "demo-16",
+        "type": "recruiter_message",
+        "employer": "Компания Б",
+        "vacancy": "Data Engineer",
+        "time": "13:21",
+        "sources": [
+          "Telegram"
+        ],
+        "action": "Ответить.",
+        "content": "Уточняет доступность."
+      },
+      {
+        "event_id": "demo-17",
+        "type": "under_review",
+        "employer": "Компания В",
+        "vacancy": "QA Engineer",
+        "time": "13:26",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ожидать ответа.",
+        "content": "Резюме на рассмотрении."
+      },
+      {
+        "event_id": "demo-15",
+        "type": "employer_question",
+        "employer": "Компания А",
+        "vacancy": "Python Developer",
+        "time": "13:15",
+        "sources": [
+          "Почта"
+        ],
+        "action": "Ответить.",
+        "content": "Просят кратко описать опыт."
+      }
+    ]
+  },
+  {
+    "id": "M06",
+    "title": "Числа больше девяти",
+    "time": "17:00",
+    "events": [
+      {
+        "event_id": "demo-18",
+        "type": "employer_question",
+        "employer": "Компания Н",
+        "vacancy": "Тестовая вакансия 1",
+        "time": "16:20",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Просят подтвердить заинтересованность."
+      },
+      {
+        "event_id": "demo-19",
+        "type": "employer_question",
+        "employer": "Компания Н",
+        "vacancy": "Тестовая вакансия 2",
+        "time": "16:21",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Просят подтвердить заинтересованность."
+      },
+      {
+        "event_id": "demo-20",
+        "type": "employer_question",
+        "employer": "Компания Н",
+        "vacancy": "Тестовая вакансия 3",
+        "time": "16:22",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Просят подтвердить заинтересованность."
+      },
+      {
+        "event_id": "demo-21",
+        "type": "employer_question",
+        "employer": "Компания Н",
+        "vacancy": "Тестовая вакансия 4",
+        "time": "16:23",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Просят подтвердить заинтересованность."
+      },
+      {
+        "event_id": "demo-22",
+        "type": "employer_question",
+        "employer": "Компания Н",
+        "vacancy": "Тестовая вакансия 5",
+        "time": "16:24",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Просят подтвердить заинтересованность."
+      },
+      {
+        "event_id": "demo-23",
+        "type": "employer_question",
+        "employer": "Компания Н",
+        "vacancy": "Тестовая вакансия 6",
+        "time": "16:25",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Просят подтвердить заинтересованность."
+      },
+      {
+        "event_id": "demo-24",
+        "type": "employer_question",
+        "employer": "Компания Н",
+        "vacancy": "Тестовая вакансия 7",
+        "time": "16:26",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Просят подтвердить заинтересованность."
+      },
+      {
+        "event_id": "demo-25",
+        "type": "employer_question",
+        "employer": "Компания Н",
+        "vacancy": "Тестовая вакансия 8",
+        "time": "16:27",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Просят подтвердить заинтересованность."
+      },
+      {
+        "event_id": "demo-26",
+        "type": "employer_question",
+        "employer": "Компания Н",
+        "vacancy": "Тестовая вакансия 9",
+        "time": "16:28",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Просят подтвердить заинтересованность."
+      },
+      {
+        "event_id": "demo-27",
+        "type": "employer_question",
+        "employer": "Компания Н",
+        "vacancy": "Тестовая вакансия 10",
+        "time": "16:29",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Просят подтвердить заинтересованность."
+      },
+      {
+        "event_id": "demo-28",
+        "type": "employer_question",
+        "employer": "Компания Н",
+        "vacancy": "Тестовая вакансия 11",
+        "time": "16:30",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Просят подтвердить заинтересованность."
+      },
+      {
+        "event_id": "demo-29",
+        "type": "employer_question",
+        "employer": "Компания Н",
+        "vacancy": "Тестовая вакансия 12",
+        "time": "16:31",
+        "sources": [
+          "HH"
+        ],
+        "action": "Ответить.",
+        "content": "Просят подтвердить заинтересованность."
+      }
+    ]
+  },
+  {
+    "id": "O01",
+    "title": "Приглашение на этап",
+    "time": "15:10",
+    "events": [
+      {
+        "event_id": "demo-30",
+        "type": "invitation",
+        "employer": "Компания И",
+        "vacancy": "Python Developer",
+        "time": "15:10",
+        "sources": [
+          "HH"
+        ],
+        "action": "Согласовать время.",
+        "content": "Приглашают на HR-скрининг."
+      }
+    ]
+  },
+  {
+    "id": "O02",
+    "title": "Тестовое задание",
+    "time": "15:20",
+    "events": [
+      {
+        "event_id": "demo-31",
+        "type": "test_assignment",
+        "employer": "Компания К",
+        "vacancy": "Backend Developer",
+        "time": "15:20",
+        "sources": [
+          "Почта"
+        ],
+        "action": "Ознакомиться и подтвердить срок.",
+        "content": "Прислали задание.",
+        "deadline": "31 декабря, 18:00"
+      }
+    ]
+  },
+  {
+    "id": "O03",
+    "title": "Перенос встречи",
+    "time": "15:30",
+    "events": [
+      {
+        "event_id": "demo-32",
+        "type": "meeting_rescheduled",
+        "employer": "Компания Л",
+        "vacancy": "ML Engineer",
+        "time": "15:30",
+        "sources": [
+          "Telegram"
+        ],
+        "action": "Подтвердить новое время.",
+        "content": "Встречу перенесли на 30 декабря, 14:00."
+      }
+    ]
+  },
+  {
+    "id": "O04",
+    "title": "Предложение работы",
+    "time": "15:40",
+    "events": [
+      {
+        "event_id": "demo-33",
+        "type": "job_offer",
+        "employer": "Компания М",
+        "vacancy": "Backend Developer",
+        "time": "15:40",
+        "sources": [
+          "HH"
+        ],
+        "action": "Проверить условия перед решением.",
+        "content": "Предлагают обсудить условия работы."
+      }
+    ]
+  },
+  {
+    "id": "O05",
+    "title": "Отмена встречи",
+    "time": "16:00",
+    "events": [
+      {
+        "event_id": "demo-34",
+        "type": "meeting_cancelled",
+        "employer": "Компания Н",
+        "vacancy": "Data Analyst",
+        "time": "16:00",
+        "sources": [
+          "Telegram"
+        ],
+        "action": "Уточнить, будет ли новая дата.",
+        "content": "Рекрутер отменил согласованную встречу."
+      }
+    ]
+  },
+  {
+    "id": "O06",
+    "title": "Два приглашения",
+    "time": "16:00",
+    "events": [
+      {
+        "event_id": "demo-35",
+        "type": "invitation",
+        "employer": "Компания И",
+        "vacancy": "Python Developer",
+        "time": "15:10",
+        "sources": [
+          "HH"
+        ],
+        "action": "Согласовать время.",
+        "content": "HR-скрининг."
+      },
+      {
+        "event_id": "demo-36",
+        "type": "invitation",
+        "employer": "Компания О",
+        "vacancy": "ML Engineer",
+        "time": "15:55",
+        "sources": [
+          "HH"
+        ],
+        "action": "Согласовать время.",
+        "content": "Технический этап."
+      }
+    ]
+  },
+  {
+    "id": "C01",
+    "title": "Контакт рекрутера в сообщении",
+    "time": "13:30",
+    "events": [
+      {
+        "event_id": "demo-contact-1",
+        "type": "hr_contact",
+        "employer": "Демо-компания HR A",
+        "vacancy": "Backend Developer",
+        "time": "13:26",
+        "sources": [
+          "HH"
+        ],
+        "content": "Рекрутер просит связаться по рабочей почте.",
+        "contact": "hr-a@example.invalid",
+        "contact_name": "Демо-рекрутер A",
+        "action": "Написать по указанному рабочему адресу."
+      }
+    ]
+  },
+  {
+    "id": "C02",
+    "title": "Два подтверждённых контакта HR",
+    "time": "13:30",
+    "events": [
+      {
+        "event_id": "demo-contact-2",
+        "type": "hr_contact",
+        "employer": "Демо-компания HR B",
+        "vacancy": "Data Engineer",
+        "time": "13:20",
+        "sources": [
+          "Почта",
+          "RABGO"
+        ],
+        "content": "Получен явный рабочий контакт.",
+        "contact": "hr-b@example.invalid",
+        "contact_name": "Демо-рекрутер B",
+        "action": "Связаться при заинтересованности."
+      },
+      {
+        "event_id": "demo-contact-3",
+        "type": "hr_contact",
+        "employer": "Демо-компания HR C",
+        "vacancy": "QA Engineer",
+        "time": "13:27",
+        "sources": [
+          "Telegram"
+        ],
+        "content": "Предложили написать на рабочую почту.",
+        "contact": "hr-c@example.invalid",
+        "action": "Уточнить детали вакансии."
+      }
+    ]
+  }
+]
