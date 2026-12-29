@@ -9,6 +9,7 @@ import stat
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import inbox_diagnostics as diag
 from .work_discovery import WINDOW, ingest, schema
 
 OWNER = "https://hh.ru/profile/me"
@@ -33,23 +34,28 @@ def window(ctx, account):
     bad = []
     def response(r):
         if r.status in (401,403,429):
+            diag.signal("http_"+str(r.status))
             bad.append(True)
         elif r.request.is_navigation_request() and r.status >= 400:
             bad.append(True)
     ctx.on("response",response)
     page = ctx.new_page()
     def check(allowed):
-        if (bad or page.url not in allowed or len(ctx.pages)!=1 or has_login_form(page)
-                or detect_antibot_on_page(page) is not None
-                or page.locator('input[type=password]:visible,iframe[src*="captcha" i]:visible,'
-                                '[data-qa=blocked]:visible,[data-qa=access-denied]:visible').count()):
-            raise ValueError("guard")
+        if has_login_form(page) or page.locator('input[type=password]:visible').count():
+            raise ValueError("login")
+        if detect_antibot_on_page(page) is not None or page.locator('iframe[src*="captcha" i]:visible').count():
+            raise ValueError("challenge")
+        if page.locator('[data-qa=blocked]:visible,[data-qa=access-denied]:visible').count():
+            raise ValueError("blocked")
+        if bad or page.url not in allowed or len(ctx.pages)!=1:
+            raise ValueError("navigation")
     def visit(url, allowed):
         result = page.goto(url,wait_until="domcontentloaded",timeout=30000)
         if not result or result.status!=200:
             raise ValueError("navigation")
         check(allowed)
     owner_urls = (OWNER,"https://hh.ru/applicant/profile/me")
+    diag.stage("owner")
     visit(OWNER,owner_urls)
     title = page.locator('h1[data-qa="title"]:visible')
     title.wait_for(timeout=15000)
@@ -59,10 +65,13 @@ def window(ctx, account):
     if (len(name)!=2 or title.inner_text().split() not in (name,name[::-1])
             or not all(contact_matches(v,account.get("contact")) for v in contacts)):
         raise ValueError("identity")
+    diag.stage("navigation")
     visit(LIST,(LIST,))
+    diag.stage("heading")
     heading = page.get_by_text(re.compile("^(Отклики и приглашения|Applications and invitations)$"))
     heading.filter(visible=True).wait_for(timeout=15000)
     page.locator('[data-qa="negotiations-item"]:visible').first.wait_for(timeout=15000)
+    diag.stage("list")
     act = page.locator('[data-qa="chatik-activator"]:visible')
     act.wait_for(timeout=15000)
     check((LIST,))
@@ -71,6 +80,7 @@ def window(ctx, account):
         raise ValueError("unexpected_initial_state")
     badge = act.locator('[data-qa*="unread" i]:visible,[class*="badge" i]:visible')
     before = badge.all_inner_texts()
+    diag.stage("widget")
     act.click(timeout=5000)
     widget.wait_for(timeout=15000)
     widget.locator('[data-qa^="chatik-open-chat-"]:visible').first.wait_for(timeout=15000)
@@ -80,6 +90,7 @@ def window(ctx, account):
                 or before and before!=badge.all_inner_texts()):
             raise ValueError("unexpected_dialogue")
         return page.evaluate(WINDOW)
+    diag.stage("sample")
     first = sample()
     page.wait_for_timeout(800)
     if first!=sample():
@@ -106,9 +117,11 @@ def scan(db, root):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         for alias,account in accounts.items():
+            diag.stage("browser")
             ctx = browser.new_context(storage_state=root/(alias+".json"))
             try:
                 result = window(ctx,account)
+                diag.stage("storage")
                 ingest(db,alias,result,datetime.now(timezone.utc))
             finally:
                 ctx.close()
@@ -147,6 +160,8 @@ def run(root,command,reader=scan):
             db.close()
     if command!="discover" or stop.exists():
         raise ValueError("stopped")
+    if diag.waiting(root):
+        return {"skipped":True,"reason":"local_backoff"}
     with os.fdopen(os.open(root/"discovery.lock",os.O_CREAT|os.O_NOFOLLOW|os.O_RDWR,0o600),"r+") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         slot=int(datetime.now(timezone.utc).timestamp()//300)
@@ -159,12 +174,23 @@ def run(root,command,reader=scan):
         lock.flush()
         if not path.exists():
             path.touch(mode=0o600,exist_ok=False)
-        db=sqlite3.connect(path)
+        diag.begin()
         try:
-            schema(db)
-            reader(db,root)
-        finally:
-            db.close()
+            diag.stage("storage")
+            db=sqlite3.connect(path)
+            try:
+                schema(db)
+                diag.stage("setup")
+                reader(db,root)
+            finally:
+                db.close()
+        except Exception as exc:
+            record=diag.failure(root,exc)
+            if record["action"]!="backoff":
+                raise
+            stop.unlink()
+            return record
+        diag.complete(root)
         stop.unlink()
     return run(root,"status")
 
