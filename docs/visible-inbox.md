@@ -180,3 +180,21 @@ topics, zone, reviewed и approved_fields, а также DirectClient с фун�
 допускают одну отложенную попытку не ранее чем через десять минут.
 Повторная занятость до успешного прохода останавливает сбор. Автоматического
 переключения между профилями при отказе сайта нет.
+
+### Manual recovery of an attributed unknown stop
+
+Only a trusted operator adapter calls `inbox_recovery.recover`. Scheduled collection
+never calls it. Hold the deployment discovery, daily and account locks throughout.
+Bind the exact failed profile, failure time and original stop mtime to independently
+checked incident evidence and ordinary list access. Never accept these from
+unverified CLI fields. Require explicit operator consent. Supply an absolute
+private root and a one-shot verifier bound to that profile's existing session.
+Require normal owner UI, exact visible identity, no conflicting contact or
+restriction. Recheck shared guards before returning. Do not retry on uncertainty.
+
+Only an unknown stage and unknown reason with a halt are eligible. The helper
+takes the portable collection lock and checks the queue read-only. Exclusive
+incident records persist before verification. A failed or interrupted attempt
+requires manual investigation. A verified decision alone does not release the
+stop. The atomic move of the original marker into its private incident directory
+commits recovery. Existing queue entries and delivery settings stay unchanged.
