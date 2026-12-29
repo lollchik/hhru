@@ -45,3 +45,19 @@ class Snapshot(TestCase):
                 grab()
             self.assertEqual(db.execute('SELECT count(*) FROM tab_snapshots').fetchone()[0],2)
             b.close()
+
+    def test_exact_status_and_partial_pagination(self):
+        from hhru_bot.visible_window import Window, normalize_status, aggregate, next_link
+        self.assertEqual(normalize_status('Не просмотрено'),'not_viewed')
+        self.assertEqual(normalize_status('Просмотрено'),'read')
+        self.assertEqual(normalize_status('Просмотрено','negotiations-item-not-viewed'),'unknown')
+        self.assertEqual(normalize_status(''),'unknown')
+        start='https://hh.ru/applicant/negotiations'
+        window=Window(2)
+        row=('7','Отказ',True,False)
+        self.assertEqual(window.add([row],['?page=1'],start),start+'?page=1')
+        self.assertIsNone(window.add([row],[],start))
+        self.assertEqual(window.reason,'repeated_page')
+        self.assertEqual(aggregate(window.rows)['total'],1)
+        self.assertIsNone(next_link(start,['https://example.invalid/?page=1'],1))
+        self.assertIsNone(next_link(start,['?page=1','?page=2'],1))
