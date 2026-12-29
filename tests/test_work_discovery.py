@@ -76,8 +76,52 @@ class Discovery(TestCase):
             widget = '<div data-qa="chatik-widget-content">'+cell+other+'</div>'
             p.set_content(card+widget)
             self.assertEqual(p.evaluate(WINDOW),dict(visible=2,cards=1,rows=[self.sample]))
+            url="https://chatik.hh.ru/chat/sample"
+            for hidden in ("hidden",""):
+                link=f'<a {hidden} href="{url}">Chat</a>'
+                p.set_content(card+widget.replace("First preview</div>","First preview</div>"+link))
+                self.assertEqual(p.evaluate(WINDOW)["rows"][0].get("dialogue"),None if hidden else url)
             p.set_content(card+card+widget)
             self.assertFalse(p.evaluate(WINDOW)["rows"])
             p.set_content(card.replace("<a ","<a hidden ")+widget)
             self.assertFalse(p.evaluate(WINDOW)["rows"])
             browser.close()
+
+    def test_overlap_with_same_visible_link(self):
+        first=dict(self.sample,dialogue="https://chatik.hh.ru/chat/sample")
+        self.record(0,first)
+        changed=dict(first,label="10:00",preview="Rejection")
+        self.assertEqual(self.record(5,changed)["pending"],1)
+        self.assertEqual(self.record(10,changed)["duplicate"],1)
+        self.assertNotIn(first["dialogue"],"".join(self.db.iterdump()))
+
+    def test_overlap_unproven(self):
+        first=dict(self.sample,dialogue="https://chatik.hh.ru/chat/example")
+        for i,updates in enumerate((dict(vacancy="9"),dict(dialogue=None),
+                                   dict(dialogue="https://chatik.hh.ru/chat/other"),
+                                   dict(label="09:59"),dict(label="Yesterday"),
+                                   dict(preview="Unknown"),dict(label="18:00"))):
+            profile="example"+str(i)
+            self.record(0,first,profile=profile)
+            changed=dict(first,label="10:00",preview="Rejection")
+            changed.update(updates)
+            self.assertEqual(self.record(5,changed,profile=profile)["uncertain"],1)
+
+    def test_gap_and_relabel(self):
+        first=dict(self.sample,dialogue="https://chatik.hh.ru/chat/example",preview="Rejection")
+        self.record(0,first)
+        self.assertEqual(self.record(5,dict(first,label="10:00"))["uncertain"],1)
+        self.record(10)
+        changed=dict(first,preview="Invitation",label="10:11")
+        self.assertEqual(self.record(15,changed)["uncertain"],1)
+        self.assertEqual(self.record(20,changed,changed)["skipped"],2)
+        self.assertEqual(self.record(25,dict(first,label="10:21"))["uncertain"],1)
+
+    def test_migration_preserves_existing_event(self):
+        self.record(0,self.sample)
+        self.record(5,dict(self.sample,label="10:00",preview="Rejection"))
+        old=self.db.execute("SELECT * FROM work_events").fetchall()
+        self.db.execute("DROP TABLE previous_visible")
+        row=dict(self.sample,label="10:06",preview="Invitation")
+        self.assertEqual(self.record(10,row)["uncertain"],1)
+        self.assertIn(old[0],self.db.execute("SELECT * FROM work_events").fetchall())

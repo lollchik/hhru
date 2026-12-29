@@ -38,7 +38,13 @@ WINDOW = r"""() => {
     if(matches.length!==1||!matches[0].vacancy)continue;
     const c=matches[0];
     if(cards.filter(x=>x.vacancy===c.vacancy).length!==1)continue;
-    rows.push({...c, label:text(cell,'chat-cell-creation-time'),
+    // Only the destination of a rendered link, never a DOM identifier.
+    const links=all(cell,'a[href]');
+    if(cell.matches('a[href]'))links.push(cell);
+    const chats=links.filter(a=>a.origin==='https://chatik.hh.ru' && !a.search && !a.hash
+        && !a.username && !a.password && /^\/chat\/[a-zA-Z0-9_-]{1,128}\/?$/.test(a.pathname));
+    const proof=chats.length===1 ? {dialogue:chats[0].href} : {};
+    rows.push({...c,...proof, label:text(cell,'chat-cell-creation-time'),
         preview:text(cell,'chat-cell-last-message').slice(0,200)});
  }
  return {visible:cells.length, cards:cards.length, rows};
@@ -65,6 +71,9 @@ def schema(db):
         CREATE TABLE IF NOT EXISTS windows(
           profile TEXT PRIMARY KEY, checked TEXT, visible INTEGER, matched INTEGER,
           skipped INTEGER, cards INTEGER);
+        CREATE TABLE IF NOT EXISTS previous_visible(
+          profile TEXT, scope TEXT, dialogue TEXT, body TEXT, checked TEXT,
+          PRIMARY KEY(profile,scope));
         CREATE TABLE IF NOT EXISTS fingerprints(
           profile TEXT, scope TEXT, day TEXT, clock TEXT, body TEXT,
           PRIMARY KEY(profile,scope,day,clock,body));
@@ -87,6 +96,11 @@ def ingest(db, profile, window, now):
         if old and old[0] and now<=datetime.fromisoformat(old[0]):
             raise ValueError("non_increasing_clock")
         counts = Counter(r["vacancy"] for r in window["rows"])
+        previous = {scope:(dialogue,body,checked) for scope,dialogue,body,checked in
+                    db.execute("SELECT scope,dialogue,body,checked FROM previous_visible WHERE profile=?",
+                               (profile,))}
+        db.execute("DELETE FROM previous_visible WHERE profile=?",(profile,))
+        links = Counter(r.get("dialogue") for r in window["rows"])
         matched = 0
         result = Counter()
         for row in window["rows"]:
@@ -96,6 +110,13 @@ def ingest(db, profile, window, now):
             matched += 1
             scope = digest(profile, row["vacancy"])
             body = digest(row["preview"])
+            href = row.get("dialogue")
+            proof = None
+            if (href and links[href]==1 and re.fullmatch(
+                    r"https://chatik\.hh\.ru/chat/[a-zA-Z0-9_-]{1,128}/?",href)):
+                proof = digest(profile,href)
+            db.execute("INSERT INTO previous_visible VALUES(?,?,?,?,?)",
+                       (profile,scope,proof,body,now.isoformat()))
             label = row["label"].casefold()
             minute = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", label)
             when = now.replace(hour=int(minute[1]),minute=int(minute[2]),
@@ -121,8 +142,16 @@ def ingest(db, profile, window, now):
             if kind=="outgoing":
                 result["outgoing"] += 1
                 continue
-            newer = when and datetime.fromisoformat(old[0]) < when <= now
-            state = "pending" if newer and kind in ("rejection","invitation") else "uncertain"
+            prior = previous.get(scope)
+            boundary = datetime.fromisoformat(old[0])
+            changed = (prior and prior[2]==old[0] and prior[1]!=body
+                       and prior[0]==proof and (not href or proof is not None))
+            newer = when and boundary < when <= now
+            overlap = (when and proof is not None and when.date()==boundary.date()
+                       and when <= boundary < when+timedelta(minutes=1)
+                       and now-boundary <= timedelta(minutes=10))
+            confirmed = changed and (newer or overlap) and kind in ("rejection","invitation")
+            state = "pending" if confirmed else "uncertain"
             result[state] += 1
             db.execute("INSERT INTO work_events VALUES(?,?,?,?,?,?,?,?,?,?)",
                        (digest(*key),profile,now.isoformat(),when.isoformat() if when else day,
