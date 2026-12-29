@@ -219,22 +219,35 @@ def deliver_once(db, day, destination, body, verified_client, *, manual=False):
         slot TEXT PRIMARY KEY, state TEXT NOT NULL, message_id INTEGER)""")
     with db:
         db.execute('BEGIN IMMEDIATE')
-        if db.execute("SELECT 1 FROM daily_receipts WHERE slot=? OR state='pending'",(slot,)).fetchone():
+        if db.execute("SELECT 1 FROM daily_receipts WHERE slot=?",(slot,)).fetchone():
             return 'suppressed'
-        db.execute("INSERT INTO daily_receipts VALUES(?,'pending',NULL)",(slot,))
+        db.execute("INSERT INTO daily_receipts VALUES(?,'ambiguous',NULL)",(slot,))
     try:
         receipt=verified_client.send(dict(chat_id=chat,message_thread_id=topic,
             rich_message=dict(html=body,skip_entity_detection=True)))
         number=receipt['message_id']
         if (receipt['chat']['id']!=chat or receipt['message_thread_id']!=topic or
                 type(number) is not int or number<=0):
-            return 'pending'
+            return 'ambiguous'
     except Exception:
-        return 'pending'
+        return 'ambiguous'
     with db:
         db.execute("UPDATE daily_receipts SET state='confirmed', message_id=? WHERE slot=?",
                    (number,slot))
     return 'confirmed'
+
+
+def reconcile(db, day, message_id, *, manual=False):
+    """Only after independently checking the message in the configured destination."""
+    if type(message_id) is not int or message_id<=0:
+        raise ValueError('invalid_receipt')
+    slot=('manual/' if manual else 'daily/')+day.isoformat()
+    with db:
+        cursor=db.execute("""UPDATE daily_receipts SET state='confirmed', message_id=?
+            WHERE slot=? AND state IN ('ambiguous','pending') AND message_id IS NULL""",
+            (message_id,slot))
+        if cursor.rowcount!=1:
+            raise ValueError('no_unresolved_slot')
 
 
 def main():

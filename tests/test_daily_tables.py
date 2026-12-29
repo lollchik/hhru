@@ -49,7 +49,24 @@ class Tables(TestCase):
             if result=='timeout':
                 client.send.side_effect=TimeoutError
             args=(db,date(2001,2,3),(-1,1),render(self.data,'UTC'),client)
-            self.assertEqual(deliver_once(*args),'confirmed' if result=='success' else 'pending')
+            self.assertEqual(deliver_once(*args),'confirmed' if result=='success' else 'ambiguous')
             self.assertEqual(deliver_once(*args),'suppressed')
             self.assertEqual(client.send.call_count,1)
             db.close()
+
+    def test_next_day_and_manual_receipt(self):
+        from hhru_bot.daily_tables import reconcile
+        db=sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        client=Mock()
+        client.send.side_effect=[TimeoutError(),dict(message_id=7,chat={'id':-1},message_thread_id=1)]
+        args=((-1,1),render(self.data,'UTC'),client)
+        first=date(2001,2,3)
+        self.assertEqual(deliver_once(db,first,*args),'ambiguous')
+        self.assertEqual(deliver_once(db,first,*args),'suppressed')
+        self.assertEqual(deliver_once(db,date(2001,2,4),*args),'confirmed')
+        reconcile(db,first,6)
+        with self.assertRaises(ValueError):
+            reconcile(db,first,8)
+        self.assertEqual(deliver_once(db,first,*args),'suppressed')
+        self.assertEqual(client.send.call_count,2)
