@@ -71,3 +71,27 @@ visible_views.validate проверяет явно указанный итог �
 ```bash
 PYTHONPATH=src python -m unittest discover -s tests -p test_visible_market.py
 ```
+
+### Native deployment and manual incident review
+
+The native adapter calls `native_collect(ctx, url, probe, home, read)` with
+the existing verified homepage scope and guarded one-page reader. It retains
+the saved-search step, the native page budget of min(initial count, 100)
+and existing output fields. The public bounded scanner still accepts at most
+20 pages. Conflicting next and numbered destinations stop before navigation.
+No new total is inferred when no final counter was observed. Failed reads
+retain their stop or exception. Aggregate coverage accompanies valid samples.
+
+Manual recovery is an unregistered operator function. It never runs from
+the scanner or timer. A trusted local operator must tie the original private
+claim, marker mtime and failure timestamp to the audited internal counter
+condition in the failed version. No other error, secondary stop, completed
+receipt, conflicting state or unknown result is eligible. Require explicit
+consent and a verified idle check before and after the single owner check.
+Hold deployment discovery, global and account locks. The trusted owner
+adapter must use the existing session and guarded ordinary owner page once,
+positively verify the absence of restrictions and supply exact visible name
+and contact checks. Missing evidence is a refusal. Never retry a failed or
+interrupted attempt. The exclusive incident directory preserves operator
+time, reason, decision and, on success, the original marker by atomic rename.
+The original diagnostic and claim are retained. No report rerun is requested.

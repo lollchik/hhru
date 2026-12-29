@@ -71,8 +71,11 @@ def results(page,safe,stop):
 
 def advance(nav,number,initial):
     links=nav['links']
+    numbered={url for label,url in nav.get('pages',()) if label==str(number+1)}
+    if links and numbered and set(links)!=numbered:
+        raise ValueError('conflicting_pagination')
     if not links:
-        links=list(set(url for label,url in nav['pages'] if label==str(number+1)))
+        links=list(numbered)
     if not links:return None
     if len(links)!=1:raise ValueError('ambiguous_pagination')
     u=urlsplit(links[0])
@@ -111,6 +114,10 @@ def scan_pages(expected, initial, read, max_pages, diagnostic=None):
     """
     if type(max_pages) is not int or not 1 <= max_pages <= 20:
         raise ValueError('invalid_limit')
+    return _scan(expected, initial, read, max_pages, diagnostic)
+
+
+def _scan(expected, initial, read, max_pages, diagnostic):
     started = time.monotonic()
     started_utc = utc_now()
     sizes = []
@@ -279,3 +286,53 @@ def recommendations(home, read, max_pages=3, diagnostic=None):
     metrics = parse(home.evaluate(MARKERS))
     initial = link(home, metrics)
     return scan_pages(metrics['recommended'], initial, read, max_pages, diagnostic)
+
+def native_sample(expected, initial, guarded_read, started_utc, diagnostic=None):
+    """Existing native read callback returns a guarded probe result, never a URL guess."""
+    if type(expected) is not int or expected <= 0 or not initial:
+        raise ValueError("invalid_native_scope")
+
+    class GuardStop(Exception):
+        pass
+
+    def read_page(url, reader):
+        result = guarded_read(url, reader)
+        if "stop" in result:
+            raise GuardStop(result["stop"])
+        return result["value"]
+
+    try:
+        sample = _scan(expected, initial, read_page, min(expected, 100), diagnostic)
+    except GuardStop as exc:
+        return dict(stage="market", stop=exc.args[0])
+    except MarketCoverageError as exc:
+        return dict(stage="market", stop=exc.args[0])
+    coverage = sample["coverage"]
+    sample.update(started_utc=started_utc, observed_utc=coverage["observed_utc"],
+                  end="count_match" if sample["complete"] else coverage["reason"])
+    return dict(sample=sample, pages=len(sample["page_sizes"]),
+                observed_utc=sample["observed_utc"], started_utc=started_utc,
+                state="verified")
+
+
+def native_collect(ctx, url, probe, home, read):
+    """Native entry point with the existing guarded read and saved-search contract."""
+    started = utc_now()
+    expected = home.get("count")
+    saved = saved_time = None
+    if home.get("favorites"):
+        from .visible_searches import favorites
+        result = read(ctx, home["favorites"], favorites, probe)
+        if "stop" in result:
+            return dict(stage="saved_searches", stop=result["stop"])
+        saved = result.get("value", {}).get("visible_saved")
+        saved_time = result.get("value", {}).get("observed_utc")
+    if not url or type(expected) is not int or expected <= 0:
+        out = dict(state="no_verified_link", observed_utc=utc_now(), started_utc=started, pages=0)
+    else:
+        def guarded(destination, reader):
+            return read(ctx, destination, reader, probe)
+        out = native_sample(expected, url, guarded, started)
+        if "stop" in out:
+            return out
+    return dict(out, saved_visible=saved, saved_observed_utc=saved_time)
