@@ -136,3 +136,15 @@ authorize retry or publication of a failed scan. Retain the earlier independent
 counter as a timestamped observation only. Salary, skills and roles require
 separate visible evidence. No role inference, report integration, live storage
 adapter, scheduler or marker migration is included.
+
+### Native count checkpoint
+
+The native host calls `native_counter.checkpoint` inside the existing guarded
+homepage probe after a verified owner check, before any optional market work.
+Pass the original context, UTC identity timestamp and the existing protection
+callback. The native daily and account locks remain held. An exclusive private
+file records the aggregate and provenance only. No extra navigation occurs.
+Unknown counts are not checkpointed. A later sample failure cannot replace
+this observation. The native market page budget and report templates stay
+unchanged. Scope assessment remains advisory until an independent verifier
+exists. Never use a checkpoint to clear a stop or grant delivery permission.
