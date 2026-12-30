@@ -12,9 +12,9 @@ from .inbox_scope import collection_skip
 
 HELP = ("/status — состояние источника\n/stats — счётчики откликов\n"
         "/funnel — доли статусов\n/market — выборка рекомендаций\n"
-        "/views — просмотры одного резюме\n/draft — как создать черновик\n"
-        "Только сохранённые данные. Обновление HH, чаты и отправка работодателю недоступны.")
-COMMANDS = ("help", "status", "stats", "funnel", "market", "views", "draft")
+        "/views — просмотры одного резюме\n/chats — последний сохранённый фрагмент в теме профиля\n/draft — доступность ответа\n"
+        "Только сохранённые данные. Обновление HH и отправка работодателю недоступны.")
+COMMANDS = ("help", "status", "stats", "funnel", "market", "views", "draft", "chats")
 
 
 @dataclass(frozen=True)
@@ -178,12 +178,14 @@ def preview(root, profile, command, now):
     data = root / "hh-daily"
     if command == "help":
         text = HELP
+    elif command == "chats":
+        text = "Архив доступен только в проверенной теме профиля."
     elif command == "draft":
-        text = "Для черновика нажмите «Ответить» под подтверждённым сообщением. Отправка отключена."
+        text = "Черновики и отправка работодателю пока недоступны."
     elif command == "status":
         stopped = collection_skip(root / "dot-inbox", data)
         state = "Действует остановка." if stopped else "Доступ HH не проверен."
-        text = state + " Только локальные снимки. Живой сбор и ответы отключены."
+        text = state + " Команды читают локальные снимки. Ответы работодателю отключены."
     else:
         try:
             text = aggregate(data, profile, command, now)
