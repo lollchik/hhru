@@ -63,6 +63,9 @@ class Format14(unittest.TestCase):
         for kind in ("invitation", "test", "meeting_change", "offer", "rejection"):
             row, fields = self.pair(1, kind)
             text = notification([row], "12:00", {"1": fields})
+            self.assertIn("<b>🔗 Ссылка на вакансию:</b> https://hh.ru/vacancy/1", text)
+            fields.pop("vacancy_url_verified")
+            text = notification([row], "12:00", {"1": fields})
             self.assertNotIn("🔗", text)
             self.assertIn("11:01", text)
             for label in text.splitlines()[2:]:

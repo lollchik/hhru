@@ -115,8 +115,10 @@ def render(rows,checked,reviewed=None,*,zone="UTC",_source="HH", _v14=False):
             block.append(f'<b>{i:02d} · {html.escape(event_clock(row,fields,zone))}</b>')
         block.extend([field("Работодатель",row["company"] or "Не указан"),
                       field("Вакансия",row["vacancy"] or "Не указана")])
-        if _v14 and kind in ("incoming", "hr_contact"):
-            block.append(field("Ссылка на вакансию", vacancy_link(fields)))
+        if _v14:
+            link = vacancy_link(fields)
+            if kind in ("incoming", "hr_contact") or link != "Не указана":
+                block.append(field("Ссылка на вакансию", link))
         if fields.get("summary"):
             label="Что изменилось" if kind in ("rejection","meeting_change","status") else "Что написали"
             block.append(field(label,fields["summary"]))
