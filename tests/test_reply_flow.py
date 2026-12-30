@@ -2,7 +2,8 @@ import json
 import unittest
 
 from hhru_bot.reply_flow import ReplyController, Route
-from hhru_bot.reply_preview import EVENTS, USER, callback, fixture, flow, message, receipt
+from hhru_bot.reply_preview import EVENTS, USER, callback, fixture, flow, message, receipt, ui_fixture, ui_flow
+from hhru_bot.reply_ui import OfflineReplyUI
 
 
 class ReplyTests(unittest.TestCase):
@@ -15,7 +16,7 @@ class ReplyTests(unittest.TestCase):
     def test_group_only_verified_buttons(self):
         buttons=self.register()["inline_keyboard"]
         self.assertEqual([x[0]["text"] for x in buttons],
-                         ["Ответить на HH · 01","Ответить на HH · 02"])
+                         ["Ответить · 01","Ответить · 02"])
         self.assertTrue(all(1<=len(x[0]["callback_data"].encode())<=64 for x in buttons))
         self.assertEqual(self.ctl.adapter.calls,0)
 
@@ -33,7 +34,7 @@ class ReplyTests(unittest.TestCase):
     def test_stale_route_and_wrong_profile(self):
         self.routes[EVENTS[0]]=Route(EVENTS[0],"Demo B","4"*64,"Employer 1","Role 1",True)
         buttons=self.register()["inline_keyboard"]
-        self.assertEqual([x[0]["text"] for x in buttons],["Ответить на HH · 02"])
+        self.assertEqual([x[0]["text"] for x in buttons],["Ответить · 02"])
 
     def test_unauthenticated_or_wrong_user(self):
         button=self.register()["inline_keyboard"][0][0]["callback_data"]
@@ -106,7 +107,7 @@ class ReplyTests(unittest.TestCase):
             self.assertEqual(ctl.adapter.calls,1)
             ctl2,gateway2,_,_=fixture(db=ctl.db)
             buttons=ctl2.register(receipt(10,"Synthetic grouped notification"),EVENTS)["inline_keyboard"]
-            self.assertEqual([b[0]["text"] for b in buttons],["Ответить на HH · 01"])
+            self.assertEqual([b[0]["text"] for b in buttons],["Ответить · 01"])
             with self.assertRaises(ValueError):
                 gateway2.update(callback(preview,data),authenticated=True)
             self.assertEqual(ctl2.adapter.calls,0)
@@ -154,12 +155,12 @@ class ReplyTests(unittest.TestCase):
                              (EVENTS[0],"some-attempt"))
         self.ctl.db.commit()
         self.assertEqual([b[0]["text"] for b in self.register()["inline_keyboard"]],
-                         ["Ответить на HH · 02"])
+                         ["Ответить · 02"])
 
     def test_single_event_label_and_unknown_route(self):
         self.ctl.db.execute("UPDATE work_receipts SET message_id=11 WHERE event<>?",(EVENTS[0],))
         self.ctl.db.commit()
-        self.assertEqual(self.ctl.register(receipt(10,"single"),(EVENTS[0],))["inline_keyboard"][0][0]["text"],"Ответить на HH")
+        self.assertEqual(self.ctl.register(receipt(10,"single"),(EVENTS[0],))["inline_keyboard"][0][0]["text"],"Ответить")
         self.routes.clear()
         self.assertEqual(self.ctl.register(receipt(10,"single"),(EVENTS[0],)),{"inline_keyboard":[]})
 
@@ -182,6 +183,106 @@ class ReplyTests(unittest.TestCase):
             self.gateway.update({"update_id":4,"edited_message":message(11,"edited")},
                                 authenticated=True)
         self.assertEqual(self.ctl.adapter.calls,0)
+
+
+class NativeUIContractTests(unittest.TestCase):
+    def test_button_prompt_confirm_queue_receipt(self):
+        ctl,ui,_,_=ui_fixture()
+        controls,prompt,shown,cb=ui_flow(ui)
+        self.assertEqual([x[0]["text"] for x in controls["inline_keyboard"]],
+                         ["Ответить · 01","Ответить · 02"])
+        self.assertEqual(prompt["packet"]["reply_markup"]["force_reply"],True)
+        self.assertEqual(prompt["packet"]["reply_markup"]["input_field_placeholder"],
+                         "Введите текст ответа HR")
+        self.assertEqual(shown["packet"]["reply_markup"]["inline_keyboard"][0][0]["text"],
+                         "Ответить")
+        self.assertIn("Employer 2",shown["receipt"].text)
+        self.assertIn("Thanks. I am available tomorrow.",shown["receipt"].text)
+        self.assertEqual(ctl.adapter.calls,0)
+        self.assertEqual(ui.receive(cb,authenticated=True)["kind"],"queued")
+        self.assertEqual(ctl.adapter.calls,0)
+        self.assertEqual(len(ctl.jobs),1)
+        self.assertEqual(ctl.db.execute("SELECT state FROM work_reply_attempts").fetchone()[0],
+                         "ambiguous")
+        self.assertEqual(ui.receive(cb,authenticated=True)["kind"],"duplicate")
+        self.assertEqual(ui.process_next(),"dry_run")
+        self.assertIsNone(ui.process_next())
+        self.assertEqual(ctl.adapter.calls,1)
+        self.assertEqual(ctl.db.execute("SELECT event,state FROM work_reply_attempts").fetchone(),
+                         (EVENTS[1],"dry_run"))
+        self.assertEqual([m for m,_ in ui.bot.calls],
+                         ["editMessageReplyMarkup","answerCallbackQuery","sendMessage",
+                          "sendMessage","answerCallbackQuery"])
+
+    def test_wrong_actor_topic_and_expired_button_ack_no_dispatch(self):
+        ctl,ui,_,now=ui_fixture()
+        original=message(10,"Synthetic grouped notification")
+        button=ui.register(receipt(10,original["text"]),EVENTS)["inline_keyboard"][0][0]["callback_data"]
+        for i,mu in enumerate((callback(original,button,user=125),
+                  callback(message(10,original["text"],topic=20),button)),1):
+            mu["update_id"]=i
+            self.assertEqual(ui.receive(mu,authenticated=True)["kind"],"rejected")
+        now[0]+=601
+        cb=callback(original,button); cb["update_id"]=3
+        self.assertEqual(ui.receive(cb,authenticated=True)["kind"],"rejected")
+        self.assertEqual(sum(m=="answerCallbackQuery" for m,_ in ui.bot.calls),3)
+        self.assertEqual(ctl.adapter.calls,0)
+        self.assertEqual(len(ctl.jobs),0)
+
+    def test_missing_route_no_button(self):
+        ctl,ui,routes,_=ui_fixture()
+        routes.clear()
+        self.assertEqual(ui.register(receipt(10,"Synthetic grouped notification"),EVENTS),
+                         {"inline_keyboard":[]})
+        self.assertEqual(ctl.adapter.calls,0)
+
+    def test_queue_timeout_wrong_route_restart_no_replay(self):
+        for scenario in ("timeout","wrong_route"):
+            ctl,ui,_,_=ui_fixture(scenario)
+            _,_,_,cb=ui_flow(ui)
+            self.assertEqual(ui.receive(cb,authenticated=True)["kind"],"queued")
+            self.assertEqual(ui.process_next(),"ambiguous")
+            self.assertIsNone(ui.process_next())
+            self.assertEqual(ctl.adapter.calls,1)
+            ctl2,ui2,_,_=ui_fixture(db=ctl.db)
+            self.assertEqual([b[0]["text"] for b in
+               ui2.register(receipt(10,"Synthetic grouped notification"),EVENTS)["inline_keyboard"]],
+               ["Ответить · 01"])
+            self.assertEqual(ui2.receive(cb,authenticated=True)["kind"],"rejected")
+            self.assertIsNone(ui2.process_next())
+            self.assertEqual(ctl2.adapter.calls,0)
+
+    def test_pending_restart_reservation_blocks_replay(self):
+        ctl,ui,_,_=ui_fixture()
+        _,_,_,cb=ui_flow(ui)
+        self.assertEqual(ui.receive(cb,authenticated=True)["kind"],"queued")
+        ctl2,ui2,_,_=ui_fixture(db=ctl.db)
+        self.assertEqual(ctl2.db.execute("SELECT state FROM work_reply_attempts").fetchone()[0],
+                         "ambiguous")
+        self.assertIsNone(ui2.process_next())
+        self.assertEqual(ui2.receive(cb,authenticated=True)["kind"],"rejected")
+        self.assertNotIn("Ответить · 02",[b[0]["text"] for b in
+             ui2.register(receipt(10,"Synthetic grouped notification"),EVENTS)["inline_keyboard"]])
+        self.assertEqual(ctl2.adapter.calls,0)
+
+    def test_queued_route_acl_ttl_rechecked_before_processing(self):
+        for failure in ("route","acl","ttl"):
+            ctl,ui,routes,now=ui_fixture()
+            _,_,_,cb=ui_flow(ui)
+            self.assertEqual(ui.receive(cb,authenticated=True)["kind"],"queued")
+            if failure=="route":
+                routes[EVENTS[1]]=Route(EVENTS[1],"Demo A","7"*64,"Employer 2","Role 2",True)
+            elif failure=="acl":
+                ui.private_topic=lambda chat,topic: False
+            else:
+                now[0]+=601
+            self.assertEqual(ui.process_next(),"ambiguous")
+            self.assertEqual(ctl.adapter.calls,0)
+
+    def test_live_shell_rejected(self):
+        ctl,ui,_,_=ui_fixture()
+        with self.assertRaises(ValueError):
+            OfflineReplyUI(ctl,ui.private_topic,object())
 
 
 if __name__=="__main__":

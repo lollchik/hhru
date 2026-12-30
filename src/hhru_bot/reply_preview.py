@@ -5,6 +5,7 @@ import sqlite3
 
 from .reply_flow import BotReceipt, OfflineAdapter, Policy, ReplyController, Route, TelegramPreview
 from .work_discovery import schema
+from .reply_ui import OfflineReplyUI, SyntheticBot
 
 CHAT, TOPIC, BOT, USER = -100, 19, 99, 123
 EVENTS = ("a"*64,"b"*64,"c"*64)
@@ -65,15 +66,41 @@ def flow(ctl,gateway,*,offset=0):
     return controls,preview,shown["packet"]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
 
 
+def ui_fixture(scenario="ok", *, db=None):
+    ctl,gateway,routes,now=fixture(scenario,db=db)
+    bot=SyntheticBot(BOT)
+    ui=OfflineReplyUI(ctl,gateway.private_topic,bot)
+    return ctl,ui,routes,now
+
+
+def ui_flow(ui):
+    original=message(10,"Synthetic grouped notification")
+    controls=ui.register(receipt(10,original["text"]),EVENTS)
+    picked=ui.receive(callback(original,controls["inline_keyboard"][1][0]["callback_data"]),
+                      authenticated=True)
+    prompt=message(picked["receipt"].message,picked["receipt"].text)
+    msg=message(12,"Thanks. I am available tomorrow.",user=USER)
+    msg["reply_to_message"]=prompt
+    shown=ui.receive({"update_id":2,"message":msg},authenticated=True)
+    preview=message(shown["receipt"].message,shown["receipt"].text)
+    cb=callback(preview,shown["packet"]["reply_markup"]["inline_keyboard"][0][0]["callback_data"])
+    cb["update_id"]=3
+    return controls, picked, shown, cb
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario",choices=("ok","timeout","wrong_route"),default="ok")
     args=parser.parse_args(argv)
-    ctl,gateway,_,_=fixture(args.scenario)
-    controls,preview,data=flow(ctl,gateway)
-    result=gateway.update(callback(preview,data),authenticated=True)
+    ctl,ui,_,_=ui_fixture(args.scenario)
+    controls,prompt,shown,cb=ui_flow(ui)
+    queued=ui.receive(cb,authenticated=True)
+    done=ui.process_next()
     print(json.dumps({"mode":"offline","buttons":[row[0]["text"] for row in controls["inline_keyboard"]],
-                      "preview":preview["text"],"result":result["kind"],
+                      "input_placeholder":prompt["packet"]["reply_markup"]["input_field_placeholder"],
+                      "preview":shown["receipt"].text,
+                      "confirm_button":shown["packet"]["reply_markup"]["inline_keyboard"][0][0]["text"],
+                      "queue":queued["kind"],"result":done,
                       "attempts":ctl.adapter.calls,"real_messages_sent":0},
                      ensure_ascii=False))
     return 0

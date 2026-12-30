@@ -7,6 +7,7 @@ verified bot receipts and fresh route evidence. All unverified routes are omitte
 import re
 import secrets
 import sqlite3
+from collections import deque
 from dataclasses import dataclass, field
 from threading import RLock
 
@@ -108,6 +109,17 @@ class Session:
     preview: int | None = None
 
 
+@dataclass(frozen=True)
+class ConfirmedJob:
+    event: str
+    attempt: str
+    actor: Actor
+    source_receipt: BotReceipt
+    route: Route
+    expires: int
+    text: str = field(repr=False)
+
+
 class OfflineAdapter:
     """Synthetic test harness only; never opens a socket or sends HH messages."""
     def __init__(self, scenario="ok"):
@@ -143,6 +155,7 @@ class ReplyController:
         self.lock = RLock()
         self.buttons = {}
         self.sessions = {}
+        self.jobs = deque()
         db.execute("""CREATE TABLE IF NOT EXISTS work_reply_attempts(
             event TEXT PRIMARY KEY, attempt TEXT UNIQUE NOT NULL,
             state TEXT NOT NULL CHECK(state IN ('ambiguous','dry_run')))""")
@@ -176,11 +189,13 @@ class ReplyController:
             FROM work_events e JOIN work_receipts r ON e.fingerprint=r.event
             WHERE r.destination=? AND r.topic=? AND r.message_id=?""", (chat,topic,message))]
 
-    def _route(self, row):
+    def _route(self, row, *, attempt=None):
         event, profile, company, vacancy, state, _, topic, _ = row
+        reservation = self.db.execute("SELECT attempt,state FROM work_reply_attempts WHERE event=?", (event,)).fetchone()
         if (state != "confirmed" or self.policy.topics.get(profile) != topic
                 or not _digest(event) or not company or not vacancy or
-                self.db.execute("SELECT 1 FROM work_reply_attempts WHERE event=?", (event,)).fetchone()):
+                (reservation is not None if attempt is None else
+                 tuple(reservation or ()) != (attempt,"ambiguous"))):
             return None
         try:
             proof = self.route_lookup(event)
@@ -215,13 +230,15 @@ class ReplyController:
                      and len({r[1] for r in rows}) == 1
                      and all(self.policy.topics.get(r[1]) == receipt.topic for r in rows),
                      "receipt_group_mismatch")
+            self._prune()
             keyboard = []
             for n,event in enumerate(order,1):
                 if self._route(by_id[event]) is None:
                     continue
                 token = _token()
-                self.buttons[token] = (event, receipt)
-                label = "Ответить на HH" if len(order)==1 else f"Ответить на HH · {n:02}"
+                _require(len(self.buttons) < 4096,"button_capacity")
+                self.buttons[token] = (event, receipt, self._time()+self.ttl)
+                label = "Ответить" if len(order)==1 else f"Ответить · {n:02}"
                 keyboard.append([{"text":label,"callback_data":"r:"+token}])
             return {"inline_keyboard":keyboard}
 
@@ -231,10 +248,17 @@ class ReplyController:
                  "invalid_callback")
         return data[len(prefix):]
 
-    def _current(self, event, receipt):
+    def _prune(self):
+        now = self._time()
+        for k in [k for k,v in self.buttons.items() if now>=v[2]]:
+            self.buttons.pop(k,None)
+        for k in [k for k,v in self.sessions.items() if now>=v.expires]:
+            self.sessions.pop(k,None)
+
+    def _current(self, event, receipt, *, attempt=None):
         rows = [r for r in self._rows(receipt.chat,receipt.topic,receipt.message) if r[0]==event]
         _require(len(rows)==1,"receipt_changed")
-        route = self._route(rows[0])
+        route = self._route(rows[0],attempt=attempt)
         _require(route is not None,"route_unverified")
         return route
 
@@ -244,12 +268,12 @@ class ReplyController:
         self._receipt(receipt, topic=actor.topic)
         token = self._callback(data,"r:")
         with self.lock:
+            self._prune()
             _require(token in self.buttons,"unknown_button")
-            event,original = self.buttons[token]
+            event,original,_ = self.buttons[token]
             _require(receipt == original,"receipt_changed")
             route = self._current(event,original)
-            for expired in [k for k,v in self.sessions.items() if self._time() >= v.expires]:
-                self.sessions.pop(expired,None)
+            _require(len(self.sessions) < 1024, "session_capacity")
             key = _token()
             prompt = (f"Ответ на HH · {route.profile}\n"
                       f"Работодатель: {route.company}\nВакансия: {route.vacancy}\n"
@@ -257,7 +281,8 @@ class ReplyController:
             self.sessions[key] = Session(event, actor, receipt, route,
                                          self._time()+self.ttl, prompt)
             return key, {"chat_id":actor.chat, "message_thread_id":actor.topic, "text":prompt,
-                         "reply_markup":{"force_reply":True,"selective":False}}
+                         "reply_markup":{"force_reply":True,"selective":False,
+                                         "input_field_placeholder":"Введите текст ответа HR"}}
 
     def _session(self, key):
         session = self.sessions.get(key)
@@ -291,12 +316,12 @@ class ReplyController:
             preview=(f"Проверка ответа на HH · {s.route.profile}\n"
                      f"Работодатель: {s.route.company}\nВакансия: {s.route.vacancy}\n\n"
                      f"Текст без изменений:\n{text}\n\n"
-                     "Тестовый режим: подтверждение проверит цепочку, но не отправит сообщение.")
+                     "Тестовый режим: кнопка «Ответить» поставит проверку в очередь, без отправки на HH.")
             _require(len(preview.encode("utf-16-le"))//2 <= 3500,"preview_too_long")
             s.text,s.preview_text = text,preview
             return {"chat_id":actor.chat,"message_thread_id":actor.topic,"text":preview,
                     "reply_markup":{"inline_keyboard":[[
-                        {"text":"Подтвердить (тест)","callback_data":"c:"+key},
+                        {"text":"Ответить","callback_data":"c:"+key},
                         {"text":"Отмена","callback_data":"x:"+key}]]}}
 
     def bind_preview(self,key,receipt):
@@ -307,7 +332,7 @@ class ReplyController:
             _require(receipt.message not in (s.source_receipt.message,s.prompt),"preview_receipt_conflict")
             s.preview=receipt.message
 
-    def confirm(self,actor,receipt,data):
+    def confirm(self,actor,receipt,data,*,defer=False):
         """Explicit authenticated confirmation of exact displayed draft, then reserve.
 
         Only the synthetic adapter is allowed. A lost, invalid, or ambiguous receipt
@@ -324,6 +349,7 @@ class ReplyController:
             if cancel:
                 self.sessions.pop(key,None)
                 return "cancelled"
+            _require(len(self.jobs)<128,"queue_capacity")
             original = s.source_receipt
             _require(self._current(s.event,original)==s.route,"route_changed")
             attempt = _token()
@@ -339,19 +365,44 @@ class ReplyController:
                 self.db.rollback()
                 raise ValueError("reservation_unavailable") from None
             self.sessions.pop(key,None)
-            try:
-                result=self.adapter.preview(s.route,s.text,attempt)
-                if (type(result) is not Outcome or result.status!="dry_run"
-                        or result.attempt!=attempt or result.dialogue!=s.route.dialogue):
-                    return "ambiguous"
-                with self.db:
-                    updated=self.db.execute("""UPDATE work_reply_attempts SET state='dry_run'
-                        WHERE event=? AND attempt=? AND state='ambiguous'""",(s.event,attempt))
-                    if updated.rowcount!=1:
-                        return "ambiguous"
-                return "dry_run"
-            except Exception:
+            job=ConfirmedJob(s.event,attempt,actor,original,s.route,s.expires,s.text)
+            if defer:
+                self.jobs.append(job)
+                return "queued"
+            return self._run(job,private_topic=lambda chat,topic: True)
+
+    def process_next(self,private_topic):
+        """Synthetic worker consumes one confirmed reservation, never real HH.
+        Lost in-memory jobs remain ambiguous in the durable journal after restart.
+        """
+        _require(callable(private_topic),"invalid_acl")
+        with self.lock:
+            if not self.jobs:
+                return None
+            job=self.jobs.popleft()
+            return self._run(job,private_topic)
+
+    def _run(self,job,private_topic):
+        try:
+            self._actor(job.actor)
+            _require(self._time()<job.expires and
+                     private_topic(job.actor.chat,job.actor.topic) is True,
+                     "stale_or_unauthorized_job")
+            _require(self._current(job.event,job.source_receipt,attempt=job.attempt)
+                     ==job.route,"route_changed")
+            _require(type(self.adapter) is OfflineAdapter,"live_adapter_disabled")
+            result=self.adapter.preview(job.route,job.text,job.attempt)
+            if (type(result) is not Outcome or result.status!="dry_run"
+                    or result.attempt!=job.attempt or result.dialogue!=job.route.dialogue):
                 return "ambiguous"
+            with self.db:
+                updated=self.db.execute("""UPDATE work_reply_attempts SET state='dry_run'
+                    WHERE event=? AND attempt=? AND state='ambiguous'""",(job.event,job.attempt))
+                if updated.rowcount!=1:
+                    return "ambiguous"
+            return "dry_run"
+        except Exception:
+            return "ambiguous"
 
 
 def _message_ref(msg, authenticated):
@@ -388,9 +439,10 @@ class TelegramPreview:
     Only message and callback_query updates are accepted. Returned actions are
     local preview values; callers must *not* wire them to a live sender yet.
     """
-    def __init__(self,controller,private_topic):
+    def __init__(self,controller,private_topic,*,defer=False):
         self.controller=controller
         self.private_topic=private_topic
+        self.defer=defer
 
     def update(self,update,*,authenticated=False):
         _require(authenticated is True and type(update) is dict
@@ -411,7 +463,7 @@ class TelegramPreview:
                 key,packet=ctl.select(actor,receipt,data)
                 return {"kind":"prompt","session":key,"packet":packet,
                         "answer_callback_query":{"callback_query_id":cb["id"]}}
-            state=ctl.confirm(actor,receipt,data)
+            state=ctl.confirm(actor,receipt,data,defer=self.defer)
             return {"kind":state,"answer_callback_query":{"callback_query_id":cb["id"]}}
         msg=update["message"]
         actor=_actor_from(msg,msg.get("from") if type(msg) is dict else None,
