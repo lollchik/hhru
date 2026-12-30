@@ -177,6 +177,7 @@ hh.ru), начинающимся ровно с `[FAIL]`, перевернёт у
 | `account delete <name>` | план удаления аккаунта; боевое удаление `--force` (#723) | WRITE-local (`--force`) | `[INFO]`/`[DRY-RUN]`/`[OK]`/`[FAIL]` |
 | `schedule`  | генератор конфига launchd/cron (#18)         | READ           | текст (plist/crontab)          |
 | `competitors` | сбор профессиональных снимков резюме конкурентов | READ hh.ru / WRITE-local | текст + `[WARN]` |
+| `resume-pdf` | офлайн-проверка синтетического PDF ([контракт](resume-pdf-offline.md)), живое скачивание отключено | OFFLINE / TEMP-only | `[OK]`/`[FAIL]` |
 | `export-resume` | read-only экспорт живого резюме и фото в JSON (#1023) | READ hh.ru / WRITE-local | `[OK]`/`[INFO]`/`[WARN]`/`[FAIL]` |
 | `import-resume` | создать резюме из экспорта в другом аккаунте (#1023) | WRITE hh.ru, `--dry-run` по умолчанию | `[OK]`/`[INFO]`/`[WARN]`/`[FAIL]`/`[DRY-RUN]` |
 

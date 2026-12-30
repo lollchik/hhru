@@ -267,6 +267,12 @@ def main(argv: list[str] | None = None) -> None:
         _reexec_windows_launcher()
     parser = build_parser()
     args = parser.parse_args(argv)
+    # Synthetic PDF dry-run must not read account configuration, create logs,
+    # or resolve paths. Live operation remains unsupported.
+    if args.command == "resume-pdf":
+        if args.func(args):
+            sys.exit(1)
+        return
     _reject_sandboxed_browser_command(args)
     try:
         _resolve_paths(args)
