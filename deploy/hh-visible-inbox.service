@@ -1,0 +1,11 @@
+[Unit]
+Description=HH visible work inbox (local only)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env python3 -m hhru_bot.inbox_cli discover
+UMask=0077
+TimeoutStartSec=8min
+Restart=no
+StandardOutput=null
+StandardError=null
