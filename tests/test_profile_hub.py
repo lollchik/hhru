@@ -272,3 +272,24 @@ class Integration(unittest.TestCase):
         self.now += 300
         self.assertEqual(self.hub.messages(self.source,port),[("duplicate",None)])
         self.assertEqual(len(port.packets),1)
+
+    def test_existing_chat_without_application_change(self):
+        from hhru_bot.chat_events import Window,Message,delta
+        old=Window("P4","P4","thread","Demo","Role",self.now-90,
+                   (Message("m1","incoming",self.now-1000,"Previous"),),True)
+        messages=old.messages+(Message("m2","own",self.now-80,"Answer"),
+                               Message("m3","system",self.now-60,"Notice"),
+                               Message("m4","incoming",self.now-30,"Text"*150))
+        new=replace(old,messages=messages,observed=self.now)
+        self.assertEqual(delta("P4",None,new,self.now),())
+        self.event,=delta("P4",old,new,self.now)
+        self.assertEqual(self.event.reviewed["summary"],"Text"*150)
+        port=h.OfflinePort([self.receipt()])
+        self.assertEqual(self.hub.messages(self.source,port)[0][0],"confirmed")
+        self.assertEqual(port.packets[0]["message_thread_id"],14)
+        self.assertEqual(delta("P4",new,replace(new,observed=self.now+1),self.now+1),())
+        for change in (dict(verified=False),dict(verified_owner="P1"),dict(dialogue="other"),
+                       dict(messages=messages[1:]),dict(messages=messages+(messages[-1],)),
+                       dict(messages=messages[:-1]+(replace(messages[-1],direction="unknown"),))):
+            with self.assertRaises(ValueError):
+                delta("P4",old,replace(new,**change),self.now)
