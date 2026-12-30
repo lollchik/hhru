@@ -11,6 +11,7 @@ import time
 from .command_service import API, Registry, private, require, unique, verify
 from .inbox_scope import Clearance, Scope, source_guard, collection_skip
 from .inbox_transport import dispatch
+from .direct_events import reviewed
 from .work_discovery import digest, classify
 
 
@@ -94,9 +95,12 @@ def run(root, reg, config, api_factory, clock=time.time):
         for row in db.execute("""SELECT * FROM work_events WHERE state='pending'
                 AND observed_utc>=? ORDER BY observed_utc LIMIT 30""",
                 (datetime.fromtimestamp(now-900, timezone.utc).isoformat(),)).fetchall():
-            if not candidate(db,row,cycle,config["exclusive_after"],now):
+            data = reviewed(db, row, config["exclusive_after"], now)
+            if data is None and not candidate(db,row,cycle,config["exclusive_after"],now):
                 continue
             profile, key = row["profile"], row["fingerprint"]
+            if profile not in topics:
+                return "blocked"
             topic = topics[profile]
             client = Client(api_factory(),reg)
             client.verify(reg.chat, topic)
@@ -105,6 +109,8 @@ def run(root, reg, config, api_factory, clock=time.time):
                         and read("discovery-last.json")==cycle and int(clock())-now<=90)
                 current = db.execute("SELECT * FROM work_events WHERE fingerprint=?",(key,)).fetchone()
                 require(dict(current)==dict(row) or dict(current)==dict(row,state="ambiguous"))
+                if data is not None:
+                    require(reviewed(db, row, config["exclusive_after"], int(clock())) == data)
                 # Only this queue owns the interval after the explicit cutover.
                 return Clearance(Scope.CLEAR, alias, keys, reg.chat, topic,
                                  owner_verified=cycle["result"]=="success" and profile in cycle["per_profile"],
@@ -112,7 +118,8 @@ def run(root, reg, config, api_factory, clock=time.time):
                                  destination_verified=client.verified,
                                  fallback_absent=timestamp(row["visible_time"]) > config["exclusive_after"])
             policy = dict(chat=reg.chat,topics=topics,zone="Asia/Yekaterinburg",
-                          approved_fields=(key,),folder=folder,shared=shared,clearance=clearance)
+                          approved_fields=(key,),reviewed={key:data} if data is not None else {},
+                          folder=folder,shared=shared,clearance=clearance)
             return dispatch(db,profile,[key],policy=policy,client=client,now=now,approved=True)
         return "no_eligible_event"
 

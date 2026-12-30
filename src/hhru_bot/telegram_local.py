@@ -12,9 +12,10 @@ from .inbox_scope import collection_skip
 
 HELP = ("/status — состояние источника\n/stats — счётчики откликов\n"
         "/funnel — доли статусов\n/market — выборка рекомендаций\n"
-        "/views — просмотры одного резюме\n/chats — последний сохранённый фрагмент в теме профиля\n/draft — доступность ответа\n"
-        "Только сохранённые данные. Обновление HH и отправка работодателю недоступны.")
-COMMANDS = ("help", "status", "stats", "funnel", "market", "views", "draft", "chats")
+        "/views — просмотры одного резюме\n/unread — чаты с непрочитанными, следующая страница /unread2\n"
+        "/chats — последний сохранённый фрагмент в теме профиля\n/draft — доступность ответа\n"
+        "Команды читают локальные снимки. Ответы работодателям отключены.")
+COMMANDS = ("help", "status", "stats", "funnel", "market", "views", "draft", "chats", "unread")
 
 
 @dataclass(frozen=True)
@@ -70,8 +71,9 @@ def authorize(update, policy, now):
     if msg["entities"] != [dict(type="bot_command", offset=0, length=len(text))]:
         return
     command, sep, target = text.partition("@")
-    if (command not in {"/"+c for c in COMMANDS}
-            or sep and target.casefold() != policy.bot.casefold()):
+    if not (command in {"/"+c for c in COMMANDS} or re.fullmatch(r"/unread(?:[2-9]|[1-9][0-9])", command)):
+        return
+    if sep and target.casefold() != policy.bot.casefold():
         return
     return routes[topic], command[1:]
 
@@ -178,7 +180,7 @@ def preview(root, profile, command, now):
     data = root / "hh-daily"
     if command == "help":
         text = HELP
-    elif command == "chats":
+    elif command == "chats" or command.startswith("unread"):
         text = "Архив доступен только в проверенной теме профиля."
     elif command == "draft":
         text = "Черновики и отправка работодателю пока недоступны."

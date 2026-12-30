@@ -147,3 +147,91 @@ class Commands(unittest.TestCase):
                 self.msg["message_thread_id"] = topic
                 body = c.packet(self.update,self.reg,self.root,int(time.time()))
                 self.assertNotIn("Example",body["text"])
+
+    def test_self_as_admin(self):
+        admins=self.responses["getChatAdministrators"]
+        admins.append(dict(status="administrator",user=dict(id=90,is_bot=True)))
+        self.assertEqual(self.step(),"confirmed")
+        self.assertEqual(len(self.posted),1)
+        for bad in (dict(status="administrator",user=dict(id=91,is_bot=True)),
+                    dict(status="member",user=dict(id=90,is_bot=True))):
+            admins[-1]=bad
+            with self.assertRaises(ValueError):
+                c.verify(self.api,self.reg)
+
+    def test_private_status(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            folder=root/"dot-inbox"
+            shared=root/"hh-daily"
+            for d in (shared,folder):
+                d.mkdir(mode=0o700)
+            lock=shared/"discovery.lock"
+            lock.touch(mode=0o600)
+            routes=folder/"routes.json"
+            routes.write_text(json.dumps({f"user{i}":10+i for i in range(1,5)}))
+            routes.chmod(0o600)
+            path=folder/"discovery.sqlite3"
+            path.touch(mode=0o600)
+            with c.closing(sqlite3.connect(path)) as db,db:
+                db.execute("CREATE TABLE chat_scans(profile,checked,visible,badged,unread)")
+                db.execute("CREATE TABLE work_events(profile,source,state)")
+                db.execute("INSERT INTO chat_scans VALUES('user4','2024-01-02T03:04:00+00:00',47,10,19)")
+                db.execute("INSERT INTO chat_scans VALUES('user3','2024-01-02T03:04:00+00:00',87,1,1)")
+            stop=folder/"discovery.stop"
+            stop.touch()
+            def status():
+                return c.chat_status(root,self.reg,14,int(time.time()))
+            self.assertIn("остановлен",status())
+            self.assertIn("STALE",status())
+            self.assertIn("47",status())
+            self.assertNotIn("87",status())
+            with lock.open("rb") as f:
+                c.fcntl.flock(f,c.fcntl.LOCK_EX)
+                self.assertIn("Выполняется",status())
+            self.assertNotIn("47",c.chat_status(root,self.reg,80,int(time.time())))
+
+    def test_unread_pages_local_to_profile(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            self.root=Path(tmp)
+            folder=self.root/"dot-inbox"
+            folder.mkdir(mode=0o700)
+            routes=folder/"routes.json"
+            routes.write_text(json.dumps({f"user{i}":10+i for i in range(1,5)}))
+            routes.chmod(0o600)
+            path=folder/"discovery.sqlite3"
+            path.touch(mode=0o600)
+            with c.closing(sqlite3.connect(path)) as db,db:
+                db.execute("CREATE TABLE chat_scans(profile,checked,badged,unread)")
+                db.execute("CREATE TABLE chat_index(profile,position,checked,company,vacancy,unread)")
+                stamp="2024-01-02T03:04:00+00:00"
+                db.execute("INSERT INTO chat_scans VALUES('user4',?,50,100)",(stamp,))
+                for i in range(50):
+                    db.execute("INSERT INTO chat_index VALUES('user4',?,?,?,?,2)",
+                               (i,stamp,f"Demo {i:02}","👥"*50))
+                db.execute("INSERT INTO chat_index VALUES('user3',0,?,'Elsewhere','Other',2)",(stamp,))
+                db.execute("INSERT INTO chat_index VALUES('user4',0,'old','Earlier','Other',2)")
+            self.command("/unread@DemoBot")
+            self.assertEqual(self.step(),"confirmed")
+            first=self.posted[0]["text"]
+            self.assertIn("STALE",first)
+            self.assertIn("Demo 00",first)
+            self.assertIn("/unread2@DemoBot",first)
+            self.assertNotIn("Elsewhere",first)
+            self.assertNotIn("Earlier",first)
+            self.assertLess(len(first.encode("utf-16-le")),7800)
+            self.command("/unread2@DemoBot")
+            second=c.packet(self.update,self.reg,self.root,int(time.time()))["text"]
+            self.assertIn("Demo 49",second)
+            self.assertNotIn("Demo 00",second)
+            for topic in (11,80,13):
+                self.msg["message_thread_id"]=topic
+                answer=c.packet(self.update,self.reg,self.root,int(time.time()))["text"]
+                self.assertNotIn("Demo 49",answer)
+            for name in ("/unread P2","/unread0","/unread123","/unread2@OtherBot","/unread+1"):
+                self.command(name)
+                self.assertIsNone(c.packet(self.update,self.reg,self.root,int(time.time())))

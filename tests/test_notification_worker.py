@@ -117,3 +117,51 @@ class Delivery(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.step()
         self.assertFalse(self.sent)
+
+    def seed_chat(self, role="incoming", text="Demo <&> "*111):
+        from hhru_bot import direct_events as direct
+        observed=datetime.fromtimestamp(self.now-10,timezone.utc)
+        previous=datetime.fromtimestamp(self.now-250,timezone.utc)
+        moment=datetime.fromtimestamp(self.now-90,timezone.utc)
+        row=dict(employer="Example",title="Engineer")
+        msg=dict(time=moment.strftime("%H:%M"),text=text,role=role)
+        with closing(sqlite3.connect(self.path)) as db:
+            direct.init(db)
+            db.execute("DELETE FROM work_events")
+            db.execute("DELETE FROM chat_proofs")
+            with db:
+                return direct.enqueue(db,"demo",row,msg,"https://hh.ru/chat/12",
+                                      "https://hh.ru/vacancy/1",previous,observed)
+
+    def test_direct_chat(self):
+        self.assertEqual(self.seed_chat(),"pending")
+        self.assertEqual(self.step(),"confirmed")
+        self.assertEqual(self.step(),"no_eligible_event")
+        self.assertEqual(len(self.sent),1)
+        self.assertEqual(self.sent[0]["text"].count("Demo &lt;&amp;&gt;"),111)
+        self.assertIn("https://hh.ru/vacancy/1",self.sent[0]["text"])
+        self.assertIn("Новое сообщение",self.sent[0]["text"])
+        self.assertEqual(self.sent[0]["message_thread_id"],11)
+
+    def test_own_unknown_unmarked_system(self):
+        for role in ("own","unknown","system"):
+            self.assertEqual(self.seed_chat(role),"uncertain")
+            self.assertEqual(self.step(),"no_eligible_event")
+        self.assertFalse(self.sent)
+
+    def test_missing_or_changed_chat_proof(self):
+        for sql in ("UPDATE work_events SET excerpt='other'",
+                    "UPDATE chat_proofs SET dialogue_hash='another'",
+                    "DELETE FROM chat_proofs"):
+            self.assertEqual(self.seed_chat(),"pending")
+            with closing(sqlite3.connect(self.path)) as db,db:
+                db.execute(sql)
+            self.assertEqual(self.step(),"no_eligible_event")
+        self.assertFalse(self.sent)
+
+    def test_chat_no_ambiguous_retry(self):
+        self.seed_chat()
+        self.topic=None
+        self.assertEqual(self.step(),"ambiguous")
+        self.assertEqual(self.step(),"no_eligible_event")
+        self.assertEqual(len(self.sent),1)
