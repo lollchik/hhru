@@ -105,6 +105,12 @@ def collect(page, check, db, profile, *, owner, archive, clock=utcnow,
     deferred=set()
     def budget():
         return time.monotonic()<deadline
+    def index_only(fresh):
+        for row in fresh:
+            seen.append(row)
+            deferred.add(events.signature(row))
+            counts["index_only"]+=1
+            counts["skipped"]+=1
     def visit(fresh):
         for row in fresh:
             seen.append(row)
@@ -155,7 +161,8 @@ def collect(page, check, db, profile, *, owner, archive, clock=utcnow,
                 raise
     try:
         diag.stage("sample")
-        end=ui.walk(page,check,visit,max_scrolls=max_scrolls,budget=budget,windows=windows)
+        end=ui.walk(page,check,visit,max_scrolls=max_scrolls,budget=budget,windows=windows,
+                    index_only=index_only)
     except ui.Incomplete as exc:
         check()
         end=str(exc)

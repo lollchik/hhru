@@ -168,7 +168,18 @@ def read_open(page,check,row):
     return first
 
 
-def walk(page, check, visit, *, max_scrolls=8, budget=None, windows=None):
+def shared_run(previous, current):
+    """Three adjacent, distinct and unambiguous rows can anchor a partial index."""
+    left, right = Counter(previous), Counter(current)
+    triples = {tuple(previous[i:i+3]) for i in range(len(previous)-2)}
+    for i in range(len(current)-2):
+        run = tuple(current[i:i+3])
+        if run in triples and all(left[key]==right[key]==1 for key in run):
+            return True
+    return False
+
+
+def walk(page, check, visit, *, max_scrolls=8, budget=None, windows=None, index_only=None):
     """Process each new visible window before scrolling the virtual list.
 
     Never declare the complete history or infer a zero unread count. Adjacent
@@ -180,6 +191,7 @@ def walk(page, check, visit, *, max_scrolls=8, budget=None, windows=None):
     seen=set()
     previous=[]
     reason="cap"
+    passive=False
     for step in range(max_scrolls+1):
         ids=[signature(x) for x in current]
         frequencies=Counter(ids)
@@ -193,21 +205,30 @@ def walk(page, check, visit, *, max_scrolls=8, budget=None, windows=None):
                 break
             if (not common or previous[-len(common):]!=ids[:len(common)]
                     or (seen & set(ids))!=common):
-                reason="list_changed"
-                break
+                if index_only is None or not shared_run(previous, current=ids):
+                    reason="list_changed"
+                    break
+                # The order changed. The rest can provide an index only,
+                # never a reason to click, checkpoint a message or notify.
+                passive=True
         # A duplicate in the non-overlapping suffix must not hide a distinct
         # new conversation at the head. Never select the ambiguous pair.
-        fresh=[row for i,row in enumerate(current) if i>=len(common) and ids[i] not in duplicates]
+        fresh=[row for i,row in enumerate(current) if ids[i] not in seen and ids[i] not in duplicates]
         if duplicates:
-            if fresh:
-                visit(fresh)
-            reason="ambiguous_list"
-            break
+            if index_only is None:
+                if fresh:
+                    visit(fresh)
+                reason="ambiguous_list"
+                break
+            passive=True
         if not fresh:
             reason="no_progress"
             break
         seen.update(ids)
-        visit(fresh)
+        if passive:
+            index_only(fresh)
+        else:
+            visit(fresh)
         if step==max_scrolls:
             break
         if budget is not None and not budget():

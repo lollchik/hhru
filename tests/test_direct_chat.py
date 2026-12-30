@@ -191,6 +191,25 @@ class VirtualList(unittest.TestCase):
             self.assertEqual(ui.walk(page,lambda:None,found.extend,max_scrolls=1),"cap")
         self.assertEqual(found,items[:20])
 
+    def test_partial_index_never_authorizes_opening(self):
+        from unittest.mock import patch, Mock
+        page=Mock()
+        page.locator.return_value.count.return_value=5
+        def view(numbers):
+            return [dict(employer="Demo",title=str(n),clock="01:00",preview=str(n))
+                    for n in numbers]
+        a,b,c=view([1,2,3,4,5]),view([3,4,5,1,6]),view([5,1,6,7,8])
+        visits,index=[],[]
+        with patch.object(ui,"rows",side_effect=[a,a,b,b,c]):
+            self.assertEqual(ui.walk(page,lambda:None,visits.extend,max_scrolls=2,
+                                     index_only=index.extend),"cap")
+        self.assertEqual(visits,a)
+        self.assertEqual(index,view([6,7,8]))
+        for conflict in ([5,1,8,7,6],[1,1,6,7,8],[6,7,8,9,10]):
+            with patch.object(ui,"rows",side_effect=[a,a,view(conflict)]):
+                self.assertEqual(ui.walk(page,lambda:None,lambda _:None,max_scrolls=1,
+                                         index_only=self.fail),"list_changed")
+
 
 class History(unittest.TestCase):
     def test_index_rotation_and_metadata_budget(self):
