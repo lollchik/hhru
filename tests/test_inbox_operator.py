@@ -23,9 +23,9 @@ class Operator(TestCase):
         schema(self.db)
         key = "a"*64
         stamp = "2001-02-03T23:19:00+00:00"
-        html = ("<b>❌ Отказ · 01:19</b>\n\n<b>Работодатель:</b> A&amp;B\n"
-                "<b>Вакансия:</b> Example\n<b>Что изменилось:</b> Sample.\n"
-                "<b>Причина:</b> Не указана.\n<b>Что требуется:</b> None.\n<b>Источник:</b> HH")
+        html = ("<b>❌ Отказ · 01:19</b>\n\n<b>🏢 Работодатель:</b> A&amp;B\n"
+                "<b>💼 Вакансия:</b> Example\n<b>📝 Что изменилось:</b> Sample.\n"
+                "<b>📌 Причина:</b> Не указана.\n<b>✅ Что требуется:</b> None.\n<b>📥 Источник:</b> HH")
         self.event = Decision("alpha",key,"rejection",stamp,"A&B","Example","Rejection",
                               -9,8,html,"synthetic",int(time.time())+600)
         with self.db:

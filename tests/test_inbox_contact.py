@@ -29,11 +29,11 @@ class Contacts(TestCase):
 
     def test_c01_event_clock(self):
         self.assertEqual(render((self.row,self.fields)),
-            "<b>❗ Контакт HR · 13:26</b>\n\n<b>Работодатель:</b> Демо-компания HR A\n"
-            "<b>Вакансия:</b> Backend Developer\n"
-            "<b>Что написали:</b> Рекрутер просит связаться по рабочей почте.\n"
-            "<b>Контакт:</b> Демо-рекрутер A · hr-a@" "example.invalid\n"
-            "<b>Что требуется:</b> Написать по указанному рабочему адресу.\n<b>Источник:</b> HH")
+            "<b>❗ Контакт HR · 13:26</b>\n\n<b>🏢 Работодатель:</b> Демо-компания HR A\n"
+            "<b>💼 Вакансия:</b> Backend Developer\n"
+            "<b>🔗 Ссылка на вакансию:</b> Не указана\n<b>📝 Что написали:</b> Рекрутер просит связаться по рабочей почте.\n"
+            "<b>👤 Рекрутер:</b> Демо-рекрутер A\n<b>📇 Контакт:</b> hr-a@" "example.invalid\n"
+            "<b>✅ Что требуется:</b> Написать по указанному рабочему адресу.\n<b>📥 Источник:</b> HH")
 
     def test_c02_independently_attributed_positions(self):
         b = fixture("B","13:20","Data Engineer","email","Получен явный рабочий контакт.",
@@ -42,15 +42,15 @@ class Contacts(TestCase):
                     "Уточнить детали вакансии.",False)
         self.assertEqual(render(b,c),
             "<b>2️⃣ ❗ Контакты HR · 13:30</b>\n\n<b>01 · 13:20</b>\n"
-            "<b>Работодатель:</b> Демо-компания HR B\n<b>Вакансия:</b> Data Engineer\n"
-            "<b>Что написали:</b> Получен явный рабочий контакт.\n"
-            "<b>Контакт:</b> Демо-рекрутер B · hr-b@" "example.invalid\n"
-            "<b>Что требуется:</b> Связаться при заинтересованности.\n<b>Источник:</b> Почта\n\n"
-            "<b>02 · 13:27</b>\n<b>Работодатель:</b> Демо-компания HR C\n"
-            "<b>Вакансия:</b> QA Engineer\n"
-            "<b>Что написали:</b> Предложили написать на рабочую почту.\n"
-            "<b>Контакт:</b> hr-c@" "example.invalid\n"
-            "<b>Что требуется:</b> Уточнить детали вакансии.\n<b>Источник:</b> Telegram")
+            "<b>🏢 Работодатель:</b> Демо-компания HR B\n<b>💼 Вакансия:</b> Data Engineer\n"
+            "<b>🔗 Ссылка на вакансию:</b> Не указана\n<b>📝 Что написали:</b> Получен явный рабочий контакт.\n"
+            "<b>👤 Рекрутер:</b> Демо-рекрутер B\n<b>📇 Контакт:</b> hr-b@" "example.invalid\n"
+            "<b>✅ Что требуется:</b> Связаться при заинтересованности.\n<b>📥 Источник:</b> Почта\n\n"
+            "<b>02 · 13:27</b>\n<b>🏢 Работодатель:</b> Демо-компания HR C\n"
+            "<b>💼 Вакансия:</b> QA Engineer\n"
+            "<b>🔗 Ссылка на вакансию:</b> Не указана\n<b>📝 Что написали:</b> Предложили написать на рабочую почту.\n"
+            "<b>📇 Контакт:</b> hr-c@" "example.invalid\n"
+            "<b>✅ Что требуется:</b> Уточнить детали вакансии.\n<b>📥 Источник:</b> Telegram")
         with self.assertRaises(ValueError):
             render((dict(b[0],source="email/rabgo"),b[1]),c)
 
@@ -84,7 +84,7 @@ class Contacts(TestCase):
             pair = fixture("X","12:01","Role","direct_hh","Sample","Example",kind=kind)
             text = render(pair)
             self.assertTrue(text.startswith("<b>"+icon))
-            self.assertEqual(text.count("<b>Контакт:</b>"),1)
+            self.assertEqual(text.count("<b>📇 Контакт:</b>"),1)
             self.assertNotIn("❗",text)
             with self.assertRaises(ValueError):
                 render(pair,pair)

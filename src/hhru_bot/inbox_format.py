@@ -39,6 +39,32 @@ def line(label,value):
     return "<b>"+label+":</b> "+html.escape(value)
 
 
+ICONS = {
+    "Работодатель": "🏢",
+    "Вакансия": "💼",
+    "Вакансии": "💼",
+    "Ссылка на вакансию": "🔗",
+    "Рекрутер": "👤",
+    "Контакт": "📇",
+    "Что написали": "📝",
+    "Что изменилось": "📝",
+    "Сообщение": "📝",
+    "Причина": "📌",
+    "Срок": "⏰",
+    "Что требуется": "✅",
+    "Источник": "📥",
+}
+
+
+def vacancy_link(fields):
+    """Only copy a reviewed visible href. Do not repair or resolve URLs."""
+    value = fields.get("vacancy_url")
+    if (fields.get("vacancy_url_verified") is True and type(value) is str
+            and re.fullmatch(r"https://hh[.]ru/vacancy/[1-9][0-9]{0,18}", value)):
+        return value
+    return "Не указана"
+
+
 def visible_units(body):
     plain=html.unescape(body.replace("<b>","").replace("</b>",""))
     return len(plain.encode("utf-16-le"))//2
@@ -62,8 +88,11 @@ def event_clock(row, fields, zone):
     return "время не указано"
 
 
-def render(rows,checked,reviewed=None,*,zone="UTC",_source="HH"):
+def render(rows,checked,reviewed=None,*,zone="UTC",_source="HH", _v14=False):
     """Match design v1.1.0; only reviewed, location-free optional fields are rendered."""
+    def field(label, value):
+        return line(f"{ICONS[label]} {label}" if _v14 else label, value)
+
     reviewed=reviewed or {}
     if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d",checked):
         raise ValueError("invalid_check_time")
@@ -84,11 +113,13 @@ def render(rows,checked,reviewed=None,*,zone="UTC",_source="HH"):
         block=[]
         if count>1:
             block.append(f'<b>{i:02d} · {html.escape(event_clock(row,fields,zone))}</b>')
-        block.extend([line("Работодатель",row["company"] or "Не указан"),
-                      line("Вакансия",row["vacancy"] or "Не указана")])
+        block.extend([field("Работодатель",row["company"] or "Не указан"),
+                      field("Вакансия",row["vacancy"] or "Не указана")])
+        if _v14 and kind in ("incoming", "hr_contact"):
+            block.append(field("Ссылка на вакансию", vacancy_link(fields)))
         if fields.get("summary"):
             label="Что изменилось" if kind in ("rejection","meeting_change","status") else "Что написали"
-            block.append(line(label,fields["summary"]))
+            block.append(field(label,fields["summary"]))
         elif kind=="incoming":
             raise ValueError("review_required")
         if kind=="rejection":
@@ -100,14 +131,16 @@ def render(rows,checked,reviewed=None,*,zone="UTC",_source="HH"):
                         "rejection: position closed":"Вакансия закрыта.",
                         "отказ: не подошли":"Не подошли.",
                         "rejection: not suitable":"Не подошли."}.get(row["excerpt"].casefold())
-            block.append(line("Причина",reason or "Не указана."))
+            block.append(field("Причина",reason or "Не указана."))
         contact = contact_line(row, fields)
         if contact is not None:
-            block.append(line("Контакт", contact))
+            if _v14 and fields.get("contact_name"):
+                block.append(field("Рекрутер", fields["contact_name"]))
+            block.append(field("Контакт", fields["contact"] if _v14 else contact))
         if fields.get("deadline"):
-            block.append(line("Срок",fields["deadline"]))
-        block.append(line("Что требуется",fields.get("action") or "Уточнить."))
-        block.append(line("Источник",_source if isinstance(_source,str) else _source[i-1]))
+            block.append(field("Срок",fields["deadline"]))
+        block.append(field("Что требуется",fields.get("action") or "Уточнить."))
+        block.append(field("Источник",_source if isinstance(_source,str) else _source[i-1]))
         parts.append("\n".join(block))
     body="\n\n".join(parts)
     if visible_units(body)>3500:
@@ -130,7 +163,7 @@ CLOSURES = {"closed":"Вакансия закрыта.", "vacancy_closed":"Ва�
 
 
 def notification(rows, checked, reviewed=None, *, zone="UTC"):
-    """v1.3 delivery boundary. The original render function retains v1.1 fixtures."""
+    """v1.4 delivery boundary. The original render function retains v1.1 fixtures."""
     rows = [dict(row) for row in rows]
     labels = [SOURCES.get(row.get("source")) for row in rows]
     if not labels or None in labels:
@@ -149,4 +182,17 @@ def notification(rows, checked, reviewed=None, *, zone="UTC"):
         clean[key] = fields
     if len(rows) == 1:
         checked = event_clock(rows[0], {}, zone)
-    return render(rows, checked, clean, zone=zone, _source=labels)
+    return render(rows, checked, clean, zone=zone, _source=labels, _v14=True)
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--dry-run", action="store_true", required=True)
+    parser.parse_args()
+    demo = dict(profile="demo", fingerprint="sample", state="pending", kind="message",
+                company="Example", vacancy="Demo", source="direct_hh",
+                visible_time="2001-02-03T10:12:00Z")
+    print(notification([demo], "10:15", {"sample": dict(
+        incoming_verified=True, summary="Пример.", vacancy_url_verified=False)}))

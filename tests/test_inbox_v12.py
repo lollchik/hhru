@@ -27,9 +27,9 @@ class V12(TestCase):
         for source,label in (("visible_chat_list","HH"),("direct_hh","HH"),("pulse","Почта"),
                              ("email","Почта"),("rabgo","RABGO"),("telegram","Telegram")):
             body = self.render(source=source)
-            self.assertEqual(body, "<b>❌ Отказ · 12:12</b>\n\n<b>Работодатель:</b> Example\n"
-                             "<b>Вакансия:</b> Role\n<b>Причина:</b> Не указана.\n"
-                             "<b>Что требуется:</b> Уточнить.\n<b>Источник:</b> "+label)
+            self.assertEqual(body, "<b>❌ Отказ · 12:12</b>\n\n<b>🏢 Работодатель:</b> Example\n"
+                             "<b>💼 Вакансия:</b> Role\n<b>📌 Причина:</b> Не указана.\n"
+                             "<b>✅ Что требуется:</b> Уточнить.\n<b>📥 Источник:</b> "+label)
         for source in ("HH/Pulse","",None):
             with self.assertRaises(ValueError):
                 self.render(source=source)
@@ -38,7 +38,7 @@ class V12(TestCase):
         second = dict(self.row, fingerprint="b"*64, source="pulse")
         text = notification([self.row,second],"14:00")
         self.assertEqual([x for x in text.splitlines() if "Источник" in x],
-                         ["<b>Источник:</b> HH", "<b>Источник:</b> Почта"])
+                         ["<b>📥 Источник:</b> HH", "<b>📥 Источник:</b> Почта"])
         with self.assertRaises(ValueError):
             notification([self.row,dict(second,source="pulse/HH")],"14:00")
 
@@ -49,7 +49,7 @@ class V12(TestCase):
             body = self.render(dict(summary=reason),kind=kind)
             self.assertTrue(body.startswith("<b>❌ Отказ"))
             self.assertEqual(body.count(reason),1)
-            self.assertIn("<b>Причина:</b> "+reason,body)
+            self.assertIn("<b>📌 Причина:</b> "+reason,body)
             self.assertNotIn("Что изменилось",body)
 
     def test_status_and_direction(self):
