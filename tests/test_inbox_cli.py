@@ -89,3 +89,29 @@ class Cli(TestCase):
                 run_mock.assert_not_called()
             coordinated(args)
             run_mock.assert_called_once()
+
+class PartialWindow(TestCase):
+    def test_only_empty(self):
+        from hhru_bot.inbox_cli import missing_list
+        w=dict(cards=20,visible=0,rows=[])
+        self.assertEqual(missing_list(w),"no_visible_chats")
+        self.assertEqual(missing_list(dict(w,cards=0,visible=3)),"no_visible_cards")
+        for bad in (None, {}, dict(w,rows=[{}]),dict(w,visible=False),
+                    dict(w,cards=21),dict(w,visible=1)):
+            self.assertIsNone(missing_list(bad))
+
+    def test_empty_preserves_observations(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name)
+            result=run(root,"discover",lambda db,path:["no_visible_chats"])
+            self.assertEqual(result["result"],"partial")
+            self.assertEqual(result["windows"],[])
+            self.assertFalse(result["halted"])
+
+    def test_protective_and_unconfirmed_stop(self):
+        for reason in ("identity","challenge","login","blocked","http_403","http_429","unconfirmed_window"):
+            with tempfile.TemporaryDirectory() as name:
+                root=Path(name)
+                with self.assertRaises(ValueError):
+                    run(root,"discover",Mock(side_effect=ValueError(reason)))
+                self.assertTrue(run(root,"status")["halted"])

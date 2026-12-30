@@ -83,7 +83,14 @@ def window(ctx, account):
     diag.stage("widget")
     act.click(timeout=5000)
     widget.wait_for(timeout=15000)
-    widget.locator('[data-qa^="chatik-open-chat-"]:visible').first.wait_for(timeout=15000)
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+    try:
+        widget.locator('[data-qa^="chatik-open-chat-"]:visible').first.wait_for(timeout=15000)
+    except BrowserTimeout:
+        # Only an intact, stable widget may produce an empty observation.
+        check((LIST,))
+        if widget.count()!=1:
+            raise
     def sample():
         check((LIST,))
         if (page.locator('[data-qa="chat-bubble-message"]:visible').count()
@@ -95,7 +102,16 @@ def window(ctx, account):
     page.wait_for_timeout(800)
     if first!=sample():
         raise ValueError("unstable_window")
+    check((LIST,))
     return first
+
+
+def missing_list(w):
+    if (type(w) is dict and type(w.get("visible")) is int and type(w.get("cards")) is int
+            and 0<=w["visible"]<=20 and 0<=w["cards"]<=20 and w.get("rows")==[]
+            and (not w["visible"] or not w["cards"])):
+        return "no_visible_chats" if not w["visible"] else "no_visible_cards"
+    return None
 
 
 def scan(db, root):
@@ -105,6 +121,7 @@ def scan(db, root):
     accounts = json.loads(config.read_text(encoding="utf-8"))
     if not isinstance(accounts,dict) or not 1<=len(accounts)<=3:
         raise ValueError("scope")
+    missing=[]
     seen=set()
     for alias in accounts:
         if not re.fullmatch("[a-z][a-z0-9_-]{0,31}",alias):
@@ -121,11 +138,16 @@ def scan(db, root):
             ctx = browser.new_context(storage_state=root/(alias+".json"))
             try:
                 result = window(ctx,account)
+                unavailable=missing_list(result)
+                if unavailable:
+                    missing.append(unavailable)
+                    continue
                 diag.stage("storage")
                 ingest(db,alias,result,datetime.now(timezone.utc))
             finally:
                 ctx.close()
         browser.close()
+    return missing
 
 
 def active(root):
@@ -185,7 +207,7 @@ def run(root,command,reader=scan,*,shared=None):
             try:
                 schema(db)
                 diag.stage("setup")
-                reader(db,root)
+                missing=reader(db,root)
             finally:
                 db.close()
         except Exception as exc:
@@ -196,7 +218,10 @@ def run(root,command,reader=scan,*,shared=None):
             return record
         diag.complete(root)
         stop.unlink()
-    return run(root,"status")
+    result=run(root,"status")
+    if type(missing) is list and missing:
+        result.update(result="partial", unavailable=missing)
+    return result
 
 
 def coordination_reason(unit, daily_at, now):
