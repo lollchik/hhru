@@ -1,0 +1,8 @@
+[Unit]
+Description=Check the local notification queue
+[Timer]
+OnCalendar=*-*-* *:*:30
+AccuracySec=3s
+Persistent=false
+[Install]
+WantedBy=timers.target

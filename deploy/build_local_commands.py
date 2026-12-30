@@ -4,11 +4,17 @@ import sys
 import zipfile
 
 src = Path(__file__).resolve().parents[1] / "src"/"hhru_bot"
-modules = ("command_service","telegram_local","profile_hub","daily_tables","incident_check",
+modules = ("notification_worker","command_service","telegram_local","profile_hub","daily_tables","incident_check",
            "reply_flow","inbox_scope","inbox_transport","inbox_format","inbox_contact","work_discovery")
 with zipfile.ZipFile(sys.argv[1],"x") as archive:
     archive.writestr("hhru_bot/__init__.py", "")
-    archive.writestr("__main__.py", """from hhru_bot.command_service import main
+    archive.writestr("__main__.py", """import sys
+if sys.argv[1:] == ["--notify-once"]:
+    from hhru_bot.notification_worker import main
+elif not sys.argv[1:]:
+    from hhru_bot.command_service import main
+else:
+    raise SystemExit(2)
 try:
     main()
 except Exception:
