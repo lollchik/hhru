@@ -1,0 +1,20 @@
+[Unit]
+Description=Local read-only audit of existing queue metadata
+
+[Service]
+Type=exec
+EnvironmentFile=%h/.config/hh-queue-audit/paths.conf
+ExecStart=/usr/bin/python3 -IB %h/.local/lib/hh-queue-audit/queue_audit.py serve --data-root ${DATA_ROOT}
+RuntimeDirectory=hh-queue-audit
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryMax=96M
+TasksMax=4
+LimitCORE=0
+Restart=no
+
+[Install]
+WantedBy=default.target
