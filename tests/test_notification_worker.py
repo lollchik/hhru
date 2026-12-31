@@ -118,17 +118,18 @@ class Delivery(unittest.TestCase):
             self.step()
         self.assertFalse(self.sent)
 
-    def seed_chat(self, role="incoming", text="Demo <&> "*111):
+    def seed_chat(self, role="incoming", text="Demo <&> "*111, *, reset=True, preview="", **flags):
         from hhru_bot import direct_events as direct
         observed=datetime.fromtimestamp(self.now-10,timezone.utc)
         previous=datetime.fromtimestamp(self.now-250,timezone.utc)
         moment=datetime.fromtimestamp(self.now-90,timezone.utc)
-        row=dict(employer="Example",title="Engineer")
-        msg=dict(time=moment.strftime("%H:%M"),text=text,role=role)
+        row=dict(employer="Example",title="Engineer",preview=preview)
+        msg=dict(time=moment.strftime("%H:%M"),text=text,role=role,**flags)
         with closing(sqlite3.connect(self.path)) as db:
             direct.init(db)
-            db.execute("DELETE FROM work_events")
-            db.execute("DELETE FROM chat_proofs")
+            if reset:
+                db.execute("DELETE FROM work_events")
+                db.execute("DELETE FROM chat_proofs")
             with db:
                 return direct.enqueue(db,"demo",row,msg,"https://hh.ru/chat/12",
                                       "https://hh.ru/vacancy/1",previous,observed)
@@ -165,3 +166,67 @@ class Delivery(unittest.TestCase):
         self.assertEqual(self.step(),"ambiguous")
         self.assertEqual(self.step(),"no_eligible_event")
         self.assertEqual(len(self.sent),1)
+
+    def test_notice_requires_matching_preview_and_peer(self):
+        opts=dict(text="A short sample answer",preview="A short sample…",
+                  last_verified=True,avatar=True,label="HH")
+        for unsafe in (dict(own=True),dict(receipt=True),dict(avatar=False),dict(preview="A…"),
+                       dict(preview="Different"),dict(last_verified=False),dict(label="Application"),
+                       dict(title="Viewed"),dict(text="Vacancy archived",preview="Vacancy archived")):
+            self.assertEqual(self.seed_chat("system",**{**opts,**unsafe}),"uncertain")
+        self.assertEqual(self.seed_chat("system",**opts),"pending")
+        self.assertEqual(self.step(),"confirmed")
+        self.assertEqual(self.step(),"no_eligible_event")
+        self.assertIn(opts["text"],self.sent[0]["text"])
+
+    def test_direct_group_receipts(self):
+        self.assertEqual(self.seed_chat(text="First"),"pending")
+        self.assertEqual(self.seed_chat(text="Second",reset=False),"pending")
+        self.assertEqual(self.seed_chat(text="First",reset=False),"duplicate")
+        self.assertEqual(self.step(),"confirmed")
+        self.assertEqual(self.step(),"no_eligible_event")
+        self.assertEqual(len(self.sent),1)
+        self.assertLess(self.sent[0]["text"].index("First"),self.sent[0]["text"].index("Second"))
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*),COUNT(DISTINCT message_id) FROM work_receipts").fetchone(),(2,1))
+
+    def drain(self):
+        def wait(seconds):
+            self.now+=seconds
+        return worker.drain(self.root,self.reg,self.config,lambda:self.api,clock=lambda:self.now,sleep=wait)
+
+    def test_separate_types_and_split(self):
+        for i in range(2):
+            self.seed_chat(text=str(i)+"A"*2200,reset=(i==0))
+        self.seed_chat("system","Another demo",label="Invitation",reset=False)
+        self.assertEqual(self.drain(),"confirmed")
+        self.assertEqual(self.step(),"no_eligible_event")
+        self.assertEqual(len(self.sent),3)
+        self.assertIn("Приглашение",self.sent[-1]["text"])
+
+    def test_ambiguous_group_not_retried(self):
+        self.seed_chat(text="First")
+        self.seed_chat(text="Second",reset=False)
+        self.topic=None
+        self.assertEqual(self.drain(),"ambiguous")
+        self.assertEqual(self.drain(),"no_eligible_event")
+        self.assertEqual(len(self.sent),1)
+
+    def test_backpressure_after_capture(self):
+        self.seed_chat()
+        self.now+=1200
+        self.assertEqual(self.step(),"confirmed")
+        self.assertEqual(self.step(),"no_eligible_event")
+
+    def test_manual_delivery_not_replayed(self):
+        self.seed_chat(text="Manual")
+        ledger=self.folder/"requested-delivery.sqlite3"
+        ledger.touch(mode=0o600)
+        with closing(sqlite3.connect(self.path)) as db,closing(sqlite3.connect(ledger)) as manual:
+            key=db.execute("SELECT fingerprint FROM work_events").fetchone()[0]
+            manual.execute("CREATE TABLE receipts(event TEXT PRIMARY KEY,state TEXT)")
+            for state in ("confirmed","ambiguous"):
+                with manual:
+                    manual.execute("INSERT OR REPLACE INTO receipts VALUES(?,?)",(key,state))
+                self.assertEqual(self.step(),"no_eligible_event")
+        self.assertFalse(self.sent)

@@ -3,7 +3,7 @@
 No browser, account configuration or outgoing network requests in this module.
 A rendered dialogue URL is hashed with its profile before it enters the ledger.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import hashlib
 import json
 import re
@@ -14,6 +14,16 @@ UTC = timezone.utc
 DIALOGUE = re.compile(r"https://hh[.]ru/chat/[1-9][0-9]{0,20}/?")
 VACANCY = re.compile(r"https://hh[.]ru/vacancy/[1-9][0-9]{0,18}")
 CLOCK = re.compile(r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]")
+FRESH = 15 * 60
+# After a scheduled pause, only events later than a verified previous scan
+# can extend the usual acquisition window. Never replay a day of old badges.
+MAX_GAP = 45 * 60
+MONTHS = (
+    ("january","января"), ("february","февраля"), ("march","марта"),
+    ("april","апреля"), ("may","мая"), ("june","июня"),
+    ("july","июля"), ("august","августа"), ("september","сентября"),
+    ("october","октября"), ("november","ноября"), ("december","декабря"),
+)
 
 
 def digest(*parts):
@@ -25,11 +35,31 @@ def compact(text):
 
 
 def moment(clock, now):
-    if not CLOCK.fullmatch(clock) or now.utcoffset() != UTC.utcoffset(None):
+    if not isinstance(clock,str) or not CLOCK.fullmatch(clock) or now.utcoffset() != UTC.utcoffset(None):
         return None
     h, m = map(int, clock.split(":"))
     when = now.replace(hour=h, minute=m, second=0, microsecond=0)
     return when if when <= now else None
+
+
+def dated(clock, label, now):
+    """Only explicit visible UTC calendar labels for today or the adjacent day."""
+    if not isinstance(label,str) or not isinstance(clock,str) or not CLOCK.fullmatch(clock):
+        return None
+    if now.utcoffset()!=timedelta(0):
+        return None
+    h,m = map(int,clock.split(":"))
+    text=compact(label.casefold().replace(",", " "))
+    for offset, names in enumerate((("today","сегодня"),("yesterday","вчера"))):
+        day=now-timedelta(days=offset)
+        month,ru=MONTHS[day.month-1]
+        forms={f"{day.day} {month}", f"{month} {day.day}", f"{day.day} {ru}"}
+        forms.update(f"{s} {day.year}" for s in tuple(forms))
+        forms.update((day.strftime("%d.%m.%Y"),day.date().isoformat()))
+        if text in names or text in forms or any(text==name+" "+s for name in names for s in forms):
+            dt=day.replace(hour=h,minute=m,second=0,microsecond=0)
+            return dt if dt<=now else None
+    return None
 
 
 def init(db):
@@ -58,13 +88,14 @@ def signature(row):
 
 
 def changed(db, profile, row, since, now):
-    """Only a new, recent row with a visible badge may cause a click."""
+    """A recent change can be incoming even after the owner has read it."""
     when = moment(row["clock"], now)
-    if (not since or not row["badge"] or not row["preview"] or not when
-            or when <= since or (now-when).total_seconds() > 900):
+    if (not since or not when or when <= since or (now-when).total_seconds()>MAX_GAP
+            or row.get("ambiguous") or not row["employer"] or not row["title"]):
         return False
-    return not db.execute("SELECT 1 FROM chat_seen WHERE profile=? AND signature=? AND checked>=?",
-                          (profile, signature(row), now.date().isoformat())).fetchone()
+    seen=db.execute("SELECT unread FROM chat_seen WHERE profile=? AND signature=? AND checked>=?",
+                    (profile,signature(row),now.date().isoformat())).fetchone()
+    return seen is None or (row["badge"] or 0) > (seen[0] or 0)
 
 
 def checkpoint(db, profile, rows, observed, started, deferred=(), *, report=None):
@@ -94,7 +125,7 @@ def checkpoint(db, profile, rows, observed, started, deferred=(), *, report=None
 
 
 def fields(text, link, role):
-    values = {"summary": compact(text), "incoming_verified": role=="incoming"}
+    values = {"summary": compact(text), "incoming_verified": role in ("incoming","peer_notice")}
     if link:
         values.update(vacancy_url=link, vacancy_url_verified=True)
     return values
@@ -107,19 +138,35 @@ def proof_hash(row, dialogue, since, role, link):
 
 def enqueue(db, profile, row, message, route, link, since, observed):
     """Called under the source lock after exact owner, chat and message checks."""
-    when = moment(message["time"] or "", observed)
+    when = (dated(message["time"],message["day"],observed) if "day" in message
+            else moment(message["time"] or "", observed))
     role, content = message["role"], message["text"]
     if (not DIALOGUE.fullmatch(route) or (link and not VACANCY.fullmatch(link))
-            or not when or not since < when <= observed or (observed-when).total_seconds()>900
+            or not when or not since < when <= observed or (observed-when).total_seconds()>MAX_GAP
             or not content.strip() or not row["employer"] or not row["title"]):
         return "uncertain"
     kind = "message"
     if role=="system":
-        kind = {"отказ":"rejection","rejection":"rejection",
+        kind = {"отказ":"rejection","rejection":"rejection","discard":"rejection",
                 "приглашение":"invitation","invitation":"invitation"}.get(
                     compact(message.get("label","")).casefold())
-        if not kind:
+        if message.get("receipt") or message.get("own"):
             return "uncertain"
+        if not kind:
+            # HH can label employer correspondence as a system bubble.
+            # Never forward a bare status or infer direction from punctuation.
+            preview=compact(row.get("preview","")).casefold()
+            prefix=preview.rstrip("…").rstrip(".").strip()
+            body=compact(content).casefold()
+            matched=body==preview or (len(prefix)>=12 and body.startswith(prefix))
+            statuses={"отклик","application","просмотр","viewed","статус","status",
+                      "vacancy archived","вакансия в архиве","vacancy closed","вакансия закрыта"}
+            if (not (message.get("peer") or message.get("avatar"))
+                    or not message.get("last_verified") or not matched or body in statuses
+                    or compact(message.get("label","")).casefold() in statuses
+                    or compact(message.get("title","")).casefold() in statuses):
+                return "uncertain"
+            kind,role="message","peer_notice"
     elif role!="incoming":
         return "uncertain"
     dialogue = digest(profile,route.rstrip("/"))
@@ -151,13 +198,14 @@ def reviewed(db, row, cutoff, now):
     key, dialogue, since, role, link, binding = proof
     if (binding!=proof_hash(row,dialogue,since,role,link)
             or key!=digest(row["profile"],dialogue,row["visible_time"],compact(row["excerpt"]))
-            or (role,row["kind"]) not in {("incoming","message"),("system","invitation"),("system","rejection")}
+            or (role,row["kind"]) not in {("incoming","message"),("peer_notice","message"),
+                                          ("system","invitation"),("system","rejection")}
             or (link and not VACANCY.fullmatch(link))):
         return None
     times = [datetime.fromisoformat(x) for x in (since,row["visible_time"],row["observed_utc"])]
     if not all(t.tzinfo==UTC for t in times):
         return None
     start, event, check = (v.timestamp() for v in times)
-    if not max(start,cutoff)<event<=check<=now or now-event>900:
+    if not max(start,cutoff)<event<=check<=now or check-event>MAX_GAP:
         return None
     return fields(row["excerpt"],link,role)

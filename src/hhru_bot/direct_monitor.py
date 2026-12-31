@@ -1,6 +1,6 @@
 """One bounded read of /chat in an already authenticated, owner-verified context."""
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import re
 import time
 
@@ -62,29 +62,30 @@ def load_list(ctx):
 
 
 def message_candidates(row, items, previous, observed):
-    """Use today's verified bubbles. A preview or a badge alone never proves direction."""
-    ui.need(items and items[-1]["text"] and events.CLOCK.fullmatch(row["clock"])
-            and events.moment(items[-1]["time"], observed)==events.moment(row["clock"], observed),
-            "clock_mismatch")
-    ui.need(items[-1]["day"].casefold() in ("today","сегодня"),"date_unknown")
+    """Inspect every recent bubble, even if a later one is outgoing."""
+    ui.need(items and events.CLOCK.fullmatch(row["clock"]), "clock_mismatch")
+    stamp=events.dated(items[-1]["time"],items[-1]["day"], observed)
+    ui.need(stamp is not None, "date_unknown")
+    ui.need(stamp==events.moment(row["clock"],observed), "clock_mismatch")
     for item in items:
-        if item["day"].casefold() not in ("today","сегодня") or item["role"]=="own":
+        if item["role"]=="own":
             continue
-        stamp=events.moment(item["time"],observed)
-        if stamp is None or stamp <= previous or (observed-stamp).total_seconds()>900:
+        stamp=events.dated(item["time"],item["day"],observed)
+        if stamp is None or stamp <= previous or (observed-stamp).total_seconds()>events.MAX_GAP:
             continue
         message=dict(item)
         if item is items[-1] and item["role"]=="system":
+            message["last_verified"]=True
             # Use HH's own exact system event label, not free-form refusal keywords.
-            for field in (item["title"],row["preview"]):
-                if events.compact(field).casefold() in ("отказ","rejection","приглашение","invitation"):
+            for field in (item.get("title",""),row["preview"]):
+                if events.compact(field).casefold() in ("отказ","rejection","discard","приглашение","invitation"):
                     message["label"]=field
                     break
         yield message
 
 
 def collect(page, check, db, profile, *, owner, archive, clock=utcnow,
-            max_scrolls=8, max_open=3, seconds=38):
+            max_scrolls=8, max_open=5, seconds=38):
     """Caller holds the collector and session locks. No older chat is sent as new."""
     require(owner.get("owner_check")=="exact_name" and owner.get("name_match") is True
             and owner.get("contact_clear") is True and owner.get("owner_http")==200
@@ -97,6 +98,12 @@ def collect(page, check, db, profile, *, owner, archive, clock=utcnow,
     last=db.execute("SELECT checked,started FROM chat_scans WHERE profile=?",(profile,)).fetchone()
     since=datetime.fromisoformat(last[1]) if last else start
     require(since<=start and (not last or datetime.fromisoformat(last[0])<start),"non_increasing_clock")
+    if last:
+        # A long outage must not replay old correspondence. Keep the new
+        # boundary in chat_scans so it cannot move backwards on the next pass.
+        delay=(start-datetime.fromisoformat(last[0])).total_seconds()
+        limit=events.FRESH if delay>events.MAX_GAP else events.MAX_GAP
+        since=max(since,start-timedelta(seconds=limit))
     deadline=time.monotonic()+seconds
     counts=Counter()
     reasons=Counter()
@@ -124,6 +131,7 @@ def collect(page, check, db, profile, *, owner, archive, clock=utcnow,
             if not events.changed(db,profile,row,since,start):
                 counts["unchanged"]+=1
                 continue
+            counts["with_badge" if row["badge"] else "without_badge"]+=1
             if counts["attempts"]>=max_open or not budget():
                 deferred.add(events.signature(row))
                 counts["deferred"]+=1
@@ -138,6 +146,7 @@ def collect(page, check, db, profile, *, owner, archive, clock=utcnow,
                 counts["opened"]+=1
                 counts["messages"]+=sum(bool(x["text"]) for x in items)
                 counts["incoming"]+=sum(x["role"]=="incoming" for x in items)
+                counts["dated"]+=sum(events.dated(x["time"],x["day"],observed) is not None for x in items)
                 counts["today_marked"]+=sum(x["day"].casefold() in ("today","сегодня") for x in items)
                 counts["latest_"+items[-1]["role"]]+=1
                 diag.stage("storage")

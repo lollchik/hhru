@@ -76,6 +76,12 @@ class Direct(unittest.TestCase):
         self.assertEqual(self.page.url,ui.LIST)
 
     def test_read_to_delivery(self):
+        self.read_to_delivery(False)
+
+    def test_notice_already_read_on_phone(self):
+        self.read_to_delivery(True)
+
+    def read_to_delivery(self,notice):
         import json, sqlite3, tempfile
         from contextlib import closing
         from pathlib import Path
@@ -87,6 +93,21 @@ class Direct(unittest.TestCase):
         facts=dict(owner_check="exact_name",name_match=True,contact_clear=True,owner_http=200)
         saved=[]
         calls=[]
+        body="Example of a work message. Can we call?" if notice else "Example"
+        def display():
+            self.page.goto(ui.LIST)
+            if notice:
+                self.page.evaluate("""body=>{
+                    document.querySelector('.badge--sample').remove()
+                    document.querySelector('[data-qa=chat-marker-label-text]').innerText='1 January 2026'
+                    document.querySelector('[data-qa=chat-cell-last-message]').innerText='Example of a work…'
+                    const text=document.querySelector('[data-qa=chat-bubble-text]')
+                    const label=document.createElement('span')
+                    label.setAttribute('data-qa','chat-bubble-label')
+                    label.innerText='HH'
+                    text.before(label)
+                    text.innerText=body
+                }""",body)
         def record(profile, row, route, items):
             saved.append(items)
         reg=worker.Registry(-900,90,"DemoBot",80,(Route(11,"P1",frozenset({201})),))
@@ -117,12 +138,13 @@ class Direct(unittest.TestCase):
                 self.assertEqual(step()["baseline"],1)
                 self.assertFalse(saved)
                 now+=timedelta(minutes=3)
-                self.page.goto(ui.LIST)
+                display()
                 result=step()
                 self.assertEqual(result["pending"],1)
-                self.assertEqual(saved[0][0]["text"],"Example")
+                self.assertEqual(saved[0][0]["text"],body)
+                self.assertEqual(result["without_badge" if notice else "with_badge"],1)
                 now+=timedelta(minutes=2)
-                self.page.goto(ui.LIST)
+                display()
                 self.assertEqual(step()["unchanged"],1)
                 self.assertEqual(len(saved),1)
             for name,value in [("routes.json",config["topics"]),
@@ -135,7 +157,7 @@ class Direct(unittest.TestCase):
             self.assertEqual(send(),"confirmed")
             self.assertEqual(send(),"no_eligible_event")
             self.assertEqual(len(calls),1)
-            self.assertIn("Example",calls[0]["text"])
+            self.assertIn(body,calls[0]["text"])
             self.assertEqual(calls[0]["message_thread_id"],11)
 
     def test_role(self):
@@ -212,6 +234,39 @@ class VirtualList(unittest.TestCase):
 
 
 class History(unittest.TestCase):
+    def test_utc_dates_and_reply_after_incoming(self):
+        from datetime import datetime, timezone, timedelta
+        from hhru_bot import direct_events as ev, direct_monitor as monitor
+        now=datetime(2026,1,1,0,2,tzinfo=timezone.utc)
+        for day in ("Yesterday","Вчера","31 декабря 2025","December 31, 2025"):
+            self.assertEqual(ev.dated("23:59",day,now),now-timedelta(minutes=3))
+        for day in ("","31 декабря 2024","unknown","Today","завтра"):
+            self.assertIsNone(ev.dated("23:59",day,now))
+        before=dict(day="Yesterday",time="23:59",role="incoming",text="Earlier")
+        after=dict(day="Сегодня",time="00:00",role="incoming",text="Later")
+        reply=dict(after,time="00:01",role="own")
+        changes=monitor.message_candidates(dict(clock="00:01"),[before,after,reply],
+                                           now-timedelta(minutes=8),now)
+        self.assertEqual(list(changes),[before,after])
+
+    def test_unbadged_change_requires_new_evidence(self):
+        from datetime import datetime, timezone, timedelta
+        from contextlib import closing
+        import sqlite3
+        from hhru_bot import direct_events as ev
+        now=datetime(2026,1,1,12,10,tzinfo=timezone.utc)
+        since=now-timedelta(minutes=30)
+        row=dict(employer="Demo",title="Test",clock="11:50",preview="Hi",badge=None)
+        with closing(sqlite3.connect(":memory:")) as db,db:
+            ev.init(db)
+            self.assertTrue(ev.changed(db,"demo",row,since,now))
+            ev.checkpoint(db,"demo",[row],now,since)
+            self.assertFalse(ev.changed(db,"demo",row,since,now))
+            self.assertTrue(ev.changed(db,"demo",dict(row,preview="New"),since,now))
+            for other in (dict(row,ambiguous=True,badge=1),dict(row,clock="11:35"),
+                          dict(row,clock="Yesterday"),dict(row,clock="12:12")):
+                self.assertFalse(ev.changed(db,"demo",other,since,now))
+
     def test_index_rotation_and_metadata_budget(self):
         from datetime import datetime, timedelta, timezone
         from contextlib import closing

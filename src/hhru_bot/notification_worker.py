@@ -1,4 +1,4 @@
-"""One bounded delivery pass for a post-cutover, exclusive local queue."""
+"""Deliver only confirmed events from the exclusive local queue."""
 from contextlib import closing, ExitStack
 from datetime import datetime, timezone
 import fcntl
@@ -11,7 +11,8 @@ import time
 from .command_service import API, Registry, private, require, unique, verify
 from .inbox_scope import Clearance, Scope, source_guard, collection_skip
 from .inbox_transport import dispatch
-from .direct_events import reviewed
+from .direct_events import reviewed, FRESH
+from .inbox_format import notification
 from .work_discovery import digest, classify
 
 
@@ -92,36 +93,98 @@ def run(root, reg, config, api_factory, clock=time.time):
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA trusted_schema=OFF")
         now = int(clock())
+        # Do not let the same message through after an explicit one-off,
+        # including a one-off whose Telegram acknowledgement was lost.
+        manual = folder / "requested-delivery.sqlite3"
+        receipts = None
+        if os.path.lexists(manual):
+            private(manual)
+            receipts = stack.enter_context(closing(sqlite3.connect(
+                manual.as_uri()+"?mode=ro", uri=True, timeout=1)))
+            receipts.execute("PRAGMA trusted_schema=OFF")
+
+        def requested(key):
+            return receipts is not None and receipts.execute(
+                "SELECT 1 FROM receipts WHERE event=?", (key,)).fetchone() is not None
+
+        def evidence(row, epoch):
+            return reviewed(db,row,config["exclusive_after"],epoch)
+
+        group = []
+        fields = {}
+        zone = "Asia/Yekaterinburg"
         for row in db.execute("""SELECT * FROM work_events WHERE state='pending'
-                AND observed_utc>=? ORDER BY observed_utc LIMIT 30""",
-                (datetime.fromtimestamp(now-900, timezone.utc).isoformat(),)).fetchall():
-            data = reviewed(db, row, config["exclusive_after"], now)
+                AND (source='direct_hh' OR observed_utc>=?) ORDER BY visible_time, rowid""",
+                (datetime.fromtimestamp(now-FRESH,timezone.utc).isoformat(),)):
+            key=row["fingerprint"]
+            if requested(key):
+                continue
+            data=evidence(row,now)
             if data is None and not candidate(db,row,cycle,config["exclusive_after"],now):
                 continue
-            profile, key = row["profile"], row["fingerprint"]
-            if profile not in topics:
+            if row["profile"] not in topics:
                 return "blocked"
-            topic = topics[profile]
-            client = Client(api_factory(),reg)
-            client.verify(reg.chat, topic)
-            def clearance(alias, keys):
-                require(alias==profile and keys==(key,) and read("routes.json")==topics
-                        and read("discovery-last.json")==cycle and int(clock())-now<=90)
-                current = db.execute("SELECT * FROM work_events WHERE fingerprint=?",(key,)).fetchone()
-                require(dict(current)==dict(row) or dict(current)==dict(row,state="ambiguous"))
-                if data is not None:
-                    require(reviewed(db, row, config["exclusive_after"], int(clock())) == data)
-                # Only this queue owns the interval after the explicit cutover.
-                return Clearance(Scope.CLEAR, alias, keys, reg.chat, topic,
-                                 owner_verified=cycle["result"]=="success" and profile in cycle["per_profile"],
-                                 restricted=bool(collection_skip(folder, shared)),
-                                 destination_verified=client.verified,
-                                 fallback_absent=timestamp(row["visible_time"]) > config["exclusive_after"])
-            policy = dict(chat=reg.chat,topics=topics,zone="Asia/Yekaterinburg",
-                          approved_fields=(key,),reviewed={key:data} if data is not None else {},
-                          folder=folder,shared=shared,clearance=clearance)
-            return dispatch(db,profile,[key],policy=policy,client=client,now=now,approved=True)
-        return "no_eligible_event"
+            if group and (data is None or any(row[k]!=group[0][k] for k in ("profile","kind","source"))):
+                continue
+            if data is None:
+                group.append(dict(row))
+                break
+            # Keep each group within the real renderer and Telegram limits.
+            try:
+                notification(group+[dict(row)],"00:00",{**fields,key:data},zone=zone)
+            except ValueError as exc:
+                if group and str(exc)=="split_required":
+                    break
+                raise
+            group.append(dict(row))
+            fields[key]=data
+            if len(group)>=12:
+                break
+        if not group:
+            return "no_eligible_event"
+        profile=group[0]["profile"]
+        topic=topics[profile]
+        ids=tuple(row["fingerprint"] for row in group)
+        client=Client(api_factory(),reg)
+        client.verify(reg.chat, topic)
+
+        def clearance(alias, keys):
+            epoch=int(clock())
+            require(alias==profile and keys==ids and read("routes.json")==topics
+                    and read("discovery-last.json")==cycle and 0<=epoch-now<=90)
+            for original in group:
+                key=original["fingerprint"]
+                current=db.execute("SELECT * FROM work_events WHERE fingerprint=?",(key,)).fetchone()
+                require(current and (dict(current)==original or dict(current)==dict(original,state="ambiguous")))
+                require(not requested(key))
+                if key in fields:
+                    require(evidence(original, epoch)==fields[key])
+            return Clearance(Scope.CLEAR, alias, keys, reg.chat, topic,
+                owner_verified=cycle["result"]=="success" and profile in cycle["per_profile"],
+                restricted=bool(collection_skip(folder, shared)),
+                destination_verified=client.verified,
+                fallback_absent=all(timestamp(r["visible_time"])>config["exclusive_after"] for r in group))
+        policy=dict(chat=reg.chat,topics=topics,zone=zone,approved_fields=ids,
+                    reviewed=fields,folder=folder,shared=shared,clearance=clearance)
+        return dispatch(db,profile,ids,policy=policy,client=client,now=now,approved=True)
+
+
+def drain(root, reg, config, api_factory, *, clock=time.time, sleep=time.sleep):
+    """Bound each pass. Release both locks and recheck all permissions between groups."""
+    beginning=clock()
+    result="no_eligible_event"
+    for index in range(4):
+        if index:
+            if clock()-beginning>=24:
+                break
+            sleep(4)
+        outcome=run(root,reg,config,api_factory,clock)
+        if outcome=="no_eligible_event":
+            break
+        result=outcome
+        if outcome!="confirmed":
+            break
+    return result
 
 
 def main():
@@ -134,7 +197,7 @@ def main():
     root = Path(os.environ["DATA_ROOT"])
     require(root.is_absolute() and root.resolve(strict=True)==root)
     try:
-        result = run(root,reg,json.loads(path.read_bytes(),object_pairs_hook=unique),
+        result = drain(root,reg,json.loads(path.read_bytes(),object_pairs_hook=unique),
                      lambda: API(Path.home()/".config"/"hh-report"/"token"))
     except BlockingIOError:
         result = "busy"
