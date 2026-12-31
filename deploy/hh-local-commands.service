@@ -1,0 +1,19 @@
+[Unit]
+Description=Profile commands for existing local aggregates
+After=network-online.target
+
+[Service]
+Type=exec
+EnvironmentFile=%h/.config/hh-local-commands/paths.conf
+ExecStart=/usr/bin/python3 -IB %h/.local/lib/hh-local-commands.pyz
+UMask=0077
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+LimitCORE=0
+MemoryMax=128M
+TasksMax=5
+Restart=no
+
+[Install]
+WantedBy=default.target

@@ -25,10 +25,16 @@ def dispatch(db, profile, ids, *, policy, client, now, approved=False):
             rows.append(row)
         return rows
     def packet(rows):
-        return dict(chat_id=chat,message_thread_id=topic,parse_mode="HTML",
+        body=dict(chat_id=chat,message_thread_id=topic,parse_mode="HTML",
                     text=notification(rows,datetime.fromtimestamp(now,ZoneInfo(policy["zone"])).strftime("%H:%M"),
                                 policy.get("reviewed"),zone=policy["zone"]),
                     link_preview_options={"is_disabled":True})
+        if policy.get("reply_markup"):
+            from .reply_actions import markup
+            if markup(rows)!=policy["reply_markup"]:
+                raise ValueError("unverified_buttons")
+            body["reply_markup"]=policy["reply_markup"]
+        return body
     rows=load()
     if any(r["state"]!="pending" for r in rows):
         return "suppressed"

@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for explicitly confirmed replies in the local queue
+
+[Timer]
+OnActiveSec=15s
+OnUnitInactiveSec=25s
+AccuracySec=2s
+Unit=hh-confirmed-reply.service
+
+[Install]
+WantedBy=timers.target

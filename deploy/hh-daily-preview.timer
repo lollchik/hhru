@@ -1,0 +1,7 @@
+[Unit]
+Description=Daily local preview (host time)
+[Timer]
+OnCalendar=*-*-* 19:50:00
+Persistent=false
+[Install]
+WantedBy=timers.target

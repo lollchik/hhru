@@ -117,7 +117,7 @@ def render(rows,checked,reviewed=None,*,zone="UTC",_source="HH", _v14=False):
                       field("Вакансия",row["vacancy"] or "Не указана")])
         if _v14:
             link = vacancy_link(fields)
-            if kind in ("incoming", "hr_contact") or link != "Не указана":
+            if kind != "rejection":
                 block.append(field("Ссылка на вакансию", link))
         if fields.get("summary"):
             label="Что изменилось" if kind in ("rejection","meeting_change","status") else "Что написали"
