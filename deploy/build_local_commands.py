@@ -7,7 +7,7 @@ import zipfile
 def build(path, *, notifications):
     src = Path(__file__).resolve().parents[1] / "src" / "hhru_bot"
     modules = ("command_service", "telegram_local", "profile_hub", "daily_tables",
-               "incident_check", "reply_flow", "inbox_scope", "inbox_transport",
+               "incident_check", "reply_flow", "reply_actions", "inbox_scope", "inbox_transport",
                "inbox_format", "inbox_contact", "work_discovery")
     if notifications:
         modules += ("direct_events", "notification_worker")

@@ -4,7 +4,7 @@ No request API, DOM identifiers, composed dialogue URLs, reply fields or send
 actions. The caller owns the session, service locks and restriction checks.
 """
 from collections import Counter
-from urllib.parse import urlsplit
+import re
 from .direct_events import compact, CLOCK, DIALOGUE, VACANCY
 
 LIST = "https://hh.ru/chat"
@@ -135,6 +135,14 @@ def role(item):
     return "incoming" if peer else "unknown"
 
 
+def vacancy_url(href):
+    """Keep only the visible public HH vacancy path, never tracking fields."""
+    need(isinstance(href,str) and not re.search(r"[\s\\\x00-\x1f\x7f]",href),"wrong_vacancy")
+    public=re.split("[?#]",href,1)[0].removesuffix("/")
+    need(VACANCY.fullmatch(public),"wrong_vacancy")
+    return public
+
+
 def snapshot(page,check,row):
     check()
     route=page.url
@@ -146,10 +154,7 @@ def snapshot(page,check,row):
     header=pane.evaluate(HEADER,row)
     for name in ("company","title","intent"):
         need(header[name],"wrong_"+name)
-    link=header["link"]
-    target=urlsplit(link)
-    need(target.scheme=="https" and target.netloc=="hh.ru" and
-         VACANCY.fullmatch("https://hh.ru"+target.path),"wrong_vacancy")
+    link=vacancy_url(header["link"])
     raw=pane.evaluate(CONTENT)
     need(raw and len(raw)<=500,"empty_conversation")
     for item in raw:
@@ -157,7 +162,7 @@ def snapshot(page,check,row):
         item["role"]=role(item)
     check()
     need(page.url==route,"changed_dialogue")
-    return route,link if VACANCY.fullmatch(link) else "",raw
+    return route,link,raw
 
 
 def read_open(page,check,row):

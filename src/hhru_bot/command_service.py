@@ -15,6 +15,7 @@ import stat
 import time
 
 from . import telegram_local as local
+from . import reply_actions as replies
 from .profile_hub import Registry, unique
 
 READ = ("getMe", "getWebhookInfo", "getChat", "getChatAdministrators",
@@ -60,7 +61,7 @@ class API:
         self._key = key
 
     def __call__(self, method, body):
-        require(method in READ or method == "sendMessage")
+        require(method in READ or method in ("sendMessage","answerCallbackQuery","editMessageText"))
         conn = http.client.HTTPSConnection("api.telegram.org", timeout=45,
                                           context=ssl.create_default_context())
         try:
@@ -281,6 +282,12 @@ def packet(update, reg, root, now):
             text = archive(root, reg, route.topic, now)
         except (OSError, sqlite3.Error, TypeError, ValueError, KeyError, OverflowError):
             text = "Нет доступной проверенной переписки в архиве этой темы."
+    elif cmd in ("help","draft") and route.topic!=reg.statistics and (root/"dot-inbox"/replies.FILE).exists():
+        text=local.HELP.rsplit("\n",1)[0]+"\n" if cmd=="help" else ""
+        text+=("Нажмите «Ответить» под входящим сообщением в своей теме. "
+               "Ответьте на запрос бота текстом до 1000 знаков, проверьте адресата и текст. "
+               "Только «Отправить в HH» подтверждает отправку. Черновик действует 10 минут. "
+               "Результат появится на месте подтверждения.")
     elif route.topic == reg.statistics and cmd in ("stats","market","funnel","views"):
         text = "\n\n".join(r.profile+" · "+local.preview(root,r.profile,cmd,now) for r in reg.routes)
     else:
@@ -296,8 +303,19 @@ def setup(db):
 
 
 def step(api, db, reg, root, *, timeout=25):
+    folder=root/"dot-inbox"
+    enabled=(folder/replies.FILE).exists()
+    if enabled:
+        try:
+            with replies.open_store(folder) as actions:
+                replies.report(actions,api,reg,lambda topic:alias_for(root,reg,topic),
+                               lambda:verify(api,reg),int(time.time()))
+        except (OSError,ValueError,KeyError,TypeError,sqlite3.Error,http.client.HTTPException):
+            print("action_status_unconfirmed",flush=True)
     last = db.execute("SELECT uid FROM processed ORDER BY seq DESC LIMIT 1").fetchone()
     args = dict(timeout=timeout, limit=1)
+    if enabled:
+        args["allowed_updates"]=["message","callback_query"]
     if last:
         args["offset"] = last[0]+1
     items = read_retry(api,"getUpdates",args)
@@ -307,12 +325,28 @@ def step(api, db, reg, root, *, timeout=25):
     update = items[0]
     uid = update["update_id"]
     require(local.positive(uid) and (not last or uid > last[0]))
-    body = packet(update,reg,root,int(time.time()))
-    if body:
+    now=int(time.time())
+    body = packet(update,reg,root,now)
+    actor=None
+    if enabled and not body:
+        try:
+            actor=replies.actor(update,reg,now)
+        except (ValueError,TypeError,KeyError,AttributeError):
+            pass
+    if body or actor:
         verify(api,reg)
     with db:
         db.execute("INSERT INTO processed(uid,state) VALUES(?,?)",
-                   (uid,"ambiguous" if body else "ignored"))
+                   (uid,"ambiguous" if body or actor else "ignored"))
+    if actor:
+        try:
+            with replies.open_store(folder) as actions:
+                replies.receive(actions,api,reg,alias_for(root,reg,actor[1]),actor,int(time.time()))
+        except (OSError,ValueError,KeyError,TypeError,sqlite3.Error,http.client.HTTPException):
+            return "action_unconfirmed"
+        with db:
+            db.execute("UPDATE processed SET state='handled' WHERE uid=?",(uid,))
+        return "handled"
     if not body:
         return "ignored"
     # A timeout after this reservation must never lead to a second reply.

@@ -63,13 +63,14 @@ class Format14(unittest.TestCase):
         for kind in ("invitation", "test", "meeting_change", "offer", "rejection"):
             row, fields = self.pair(1, kind)
             text = notification([row], "12:00", {"1": fields})
-            self.assertIn("<b>🔗 Ссылка на вакансию:</b> https://hh.ru/vacancy/1", text)
+            self.assertEqual("<b>🔗 Ссылка на вакансию:</b> https://hh.ru/vacancy/1" in text,
+                             kind != "rejection")
             fields.pop("vacancy_url_verified")
             text = notification([row], "12:00", {"1": fields})
-            self.assertNotIn("🔗", text)
+            self.assertEqual("🔗 Ссылка на вакансию:</b> Не указана" in text,kind != "rejection")
             self.assertIn("11:01", text)
             for label in text.splitlines()[2:]:
-                self.assertRegex(label, r"^<b>[🏢💼📝📌⏰✅📥] [А-Я][а-я ]+:</b> ")
+                self.assertRegex(label, r"^<b>[🏢💼🔗📝📌⏰✅📥] [А-Я][а-я ]+:</b> ")
 
     def test_cli(self):
         env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))

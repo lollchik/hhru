@@ -1,0 +1,14 @@
+[Unit]
+Description=Submit one verified owner-confirmed work reply
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/hhru
+ExecStart=%h/.local/share/hhru/venv/bin/python -IB confirmed_reply.py --confirmed-once
+UMask=0077
+TimeoutStartSec=160
+Restart=no
+StandardError=null
+StandardOutput=null
+NoNewPrivileges=yes
+LimitCORE=0

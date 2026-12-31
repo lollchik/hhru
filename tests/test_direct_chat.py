@@ -234,6 +234,16 @@ class VirtualList(unittest.TestCase):
 
 
 class History(unittest.TestCase):
+    def test_exact_vacancy_without_tracking(self):
+        public="https://hh.ru/vacancy/123"
+        for suffix in ("","/","?from=sample#abc","/#example","?query=ignored"):
+            self.assertEqual(ui.vacancy_url(public+suffix),public)
+        for bad in ("http://hh.ru/vacancy/123","https://hh.ru:443/vacancy/123",
+                    "https://hh.ru@example.invalid/vacancy/123","https://user@hh.ru/vacancy/123",
+                    public+"//",public+"/extra",public+"%20",public+"\n",None,""):
+            with self.assertRaises(ui.Incomplete):
+                ui.vacancy_url(bad)
+
     def test_utc_dates_and_reply_after_incoming(self):
         from datetime import datetime, timezone, timedelta
         from hhru_bot import direct_events as ev, direct_monitor as monitor

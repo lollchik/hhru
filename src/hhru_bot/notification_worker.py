@@ -13,6 +13,7 @@ from .inbox_scope import Clearance, Scope, source_guard, collection_skip
 from .inbox_transport import dispatch
 from .direct_events import reviewed, FRESH
 from .inbox_format import notification
+from . import reply_actions as replies
 from .work_discovery import digest, classify
 
 
@@ -166,7 +167,22 @@ def run(root, reg, config, api_factory, clock=time.time):
                 fallback_absent=all(timestamp(r["visible_time"])>config["exclusive_after"] for r in group))
         policy=dict(chat=reg.chat,topics=topics,zone=zone,approved_fields=ids,
                     reviewed=fields,folder=folder,shared=shared,clearance=clearance)
-        return dispatch(db,profile,ids,policy=policy,client=client,now=now,approved=True)
+        markup=replies.markup(group) if (folder/replies.FILE).exists() else None
+        if markup:
+            actions=stack.enter_context(replies.open_store(folder))
+            policy["reply_markup"]=markup
+        result=dispatch(db,profile,ids,policy=policy,client=client,now=now,approved=True)
+        if result=="confirmed" and markup:
+            with actions:
+                for row in group:
+                    key=row["fingerprint"]
+                    receipt=db.execute("""SELECT r.message_id,p.dialogue_hash,p.vacancy_url
+                        FROM work_receipts r JOIN chat_proofs p USING(event)
+                        WHERE r.event=? AND r.destination=? AND r.topic=?""",(key,reg.chat,topic)).fetchone()
+                    require(receipt and key in fields)
+                    replies.bind(actions,dict(row,state="confirmed"),receipt[1],receipt[2],
+                                 reg,topic,receipt[0],now)
+        return result
 
 
 def drain(root, reg, config, api_factory, *, clock=time.time, sleep=time.sleep):
